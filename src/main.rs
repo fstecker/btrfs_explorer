@@ -21,16 +21,19 @@ fn main() -> Result<(), IOError> {
 	let file = File::open("../image")?;
 	let image = unsafe { Mmap::map(&file)? };
 
-	let addr = AddressMap::new(&image).map_err(|e|IOError::other(e))?;
-	let superblock = Superblock::parse(&image[0x10000..]).map_err(|e|IOError::other(e))?;
+	let addr = AddressMap::new(&image).unwrap();
+	let superblock = Superblock::parse(&image[0x10000..]).unwrap();
 
-	let chunk_root_phys = addr.to_phys(superblock.chunk_root).unwrap() as usize;
-	let root_phys = addr.to_phys(superblock.root).unwrap() as usize;
+	let chunk_root_phys = addr.to_phys(superblock.chunk_root)
+		.ok_or(IOError::other("Chunk root address stored in superblock is invalid"))? as usize;
+	let root_phys = addr.to_phys(superblock.root)
+		.ok_or(IOError::other("Root address stored in superblock is invalid"))? as usize;
 
-	let root_tree_leaf = Leaf::parse(&image[root_phys .. root_phys + NODE_SIZE]).map_err(|e|IOError::other(e))?;
+	let root_tree_leaf = Leaf::parse(&image[root_phys .. root_phys + NODE_SIZE])?;
 
 	let root_key = Key::new(EXTENT_TREE, ItemType::Root, 0);
-	let root = root_tree_leaf.find_key(root_key).unwrap();
+	let root = root_tree_leaf.find_key(root_key)
+		.ok_or(IOError::other("Could not find extent tree in tree of roots"))?;
 
 	let root_addr = if let Value::Root(root_item) = root.value {
 		addr.to_phys(root_item.bytenr)
@@ -38,7 +41,7 @@ fn main() -> Result<(), IOError> {
 		None
 	}.unwrap() as usize;
 
-	let tree_leaf = Leaf::parse(&image[root_addr .. root_addr + NODE_SIZE]).map_err(|e|IOError::other(e))?;
+	let tree_leaf = Leaf::parse(&image[root_addr .. root_addr + NODE_SIZE])?;
 
 	println!("{:#?}", &tree_leaf);
 

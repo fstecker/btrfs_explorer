@@ -390,15 +390,15 @@ impl From<ParseError> for io::Error {
 }
 
 pub trait ParseBin where Self: Sized {
-	fn parse_len(bytes: &[u8]) -> Result<(Self, usize), String>;
+	fn parse_len(bytes: &[u8]) -> Result<(Self, usize), ParseError>;
 
-	fn parse(bytes: &[u8]) -> Result<Self, String> {
+	fn parse(bytes: &[u8]) -> Result<Self, ParseError> {
 		Self::parse_len(bytes).map(|x|x.0)
 	}
 }
 
 impl ParseBin for u8 {
-	fn parse_len(bytes: &[u8]) -> Result<(Self, usize), String> {
+	fn parse_len(bytes: &[u8]) -> Result<(Self, usize), ParseError> {
 		if bytes.len() < 1 {
 			Err("not enough data".into())
 		} else {
@@ -408,7 +408,7 @@ impl ParseBin for u8 {
 }
 
 impl ParseBin for u16 {
-	fn parse_len(bytes: &[u8]) -> Result<(Self, usize), String> {
+	fn parse_len(bytes: &[u8]) -> Result<(Self, usize), ParseError> {
 		if bytes.len() < 2 {
 			Err("not enough data".into())
 		} else {
@@ -419,7 +419,7 @@ impl ParseBin for u16 {
 }
 
 impl ParseBin for u32 {
-	fn parse_len(bytes: &[u8]) -> Result<(Self, usize), String> {
+	fn parse_len(bytes: &[u8]) -> Result<(Self, usize), ParseError> {
 		if bytes.len() < 4 {
 			Err("not enough data".into())
 		} else {
@@ -430,7 +430,7 @@ impl ParseBin for u32 {
 }
 
 impl ParseBin for u64 {
-	fn parse_len(bytes: &[u8]) -> Result<(Self, usize), String> {
+	fn parse_len(bytes: &[u8]) -> Result<(Self, usize), ParseError> {
 		if bytes.len() < 8 {
 			Err("not enough data".into())
 		} else {
@@ -441,7 +441,7 @@ impl ParseBin for u64 {
 }
 
 impl<const N: usize> ParseBin for [u8; N] {
-	fn parse_len(bytes: &[u8]) -> Result<([u8; N], usize), String> {
+	fn parse_len(bytes: &[u8]) -> Result<([u8; N], usize), ParseError> {
 		if bytes.len() < N {
 			Err("not enough data".into())
 		} else {
@@ -452,13 +452,13 @@ impl<const N: usize> ParseBin for [u8; N] {
 
 // we use Vec<u8> for "unknown extra data", so just eat up everything
 impl ParseBin for Vec<u8> {
-	fn parse_len(bytes: &[u8]) -> Result<(Self, usize), String> {
+	fn parse_len(bytes: &[u8]) -> Result<(Self, usize), ParseError> {
 		Ok((Vec::from(bytes), bytes.len()))
 	}
 }
 
 impl ParseBin for CString {
-	fn parse_len(bytes: &[u8]) -> Result<(Self, usize), String> {
+	fn parse_len(bytes: &[u8]) -> Result<(Self, usize), ParseError> {
 		let mut chars = Vec::from(bytes);
 		chars.push(0);
 		Ok((CString::from_vec_with_nul(chars).unwrap(), bytes.len()))
@@ -484,13 +484,13 @@ impl From<u8> for ItemType {
 }
 
 impl ParseBin for ItemType {
-	fn parse_len(bytes: &[u8]) -> Result<(ItemType, usize), String> {
+	fn parse_len(bytes: &[u8]) -> Result<(ItemType, usize), ParseError> {
 		u8::parse(bytes).map(|x|(ItemType::from(x),1))
 	}
 }
 
 impl ParseBin for Leaf {
-	fn parse_len(bytes: &[u8]) -> Result<(Leaf, usize), String> {
+	fn parse_len(bytes: &[u8]) -> Result<(Leaf, usize), ParseError> {
 		if bytes.len() < 0x65 {
 			return Err("not enough data".into());
 		}
@@ -551,7 +551,7 @@ impl ParseBin for Leaf {
 
 // ExtentDataItem needs a custom implementation because it can have inline or external data
 impl ParseBin for ExtentDataItem {
-	fn parse_len(bytes: &[u8]) -> Result<(Self, usize), String> {
+	fn parse_len(bytes: &[u8]) -> Result<(Self, usize), ParseError> {
 		let (header, header_size) = ExtentDataHeader::parse_len(bytes)?;
 		if header.extent_type == 1 { // external extent
 			let (body, body_size) = ExternalExtent::parse_len(&bytes[header_size..])?;

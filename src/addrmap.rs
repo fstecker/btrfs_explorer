@@ -1,11 +1,11 @@
-use crate::btrfs_structs::{ParseBin, Key, ChunkItem, Leaf, Value, Superblock, LogToPhys};
+use crate::btrfs_structs::{ParseBin, Key, ChunkItem, Leaf, Value, Superblock, LogToPhys, ParseError};
 
 #[derive(Debug)]
 pub struct AddressMap(Vec<(u64,u64,Vec<(u64,u64)>)>);
 
 // TODO: support for internal nodes, multiple devices?
 impl AddressMap {
-	pub fn new(image: &[u8]) -> Result<AddressMap,String> {
+	pub fn new(image: &[u8]) -> Result<AddressMap, ParseError> {
 		let superblock = Superblock::parse(&image[0x10000..])?;
 		let bootstrap_addr = AddressMap::from_superblock(&superblock)?;
 
@@ -36,7 +36,7 @@ impl AddressMap {
 		Ok(AddressMap(addr_map))
 	}
 
-	pub fn from_superblock(superblock: &Superblock) -> Result<AddressMap,String> {
+	pub fn from_superblock(superblock: &Superblock) -> Result<AddressMap, ParseError> {
 		let sys_chunk_array_size = superblock.sys_chunk_array_size;
 		let sys_chunk_array: &[u8] = &superblock.sys_chunk_array;
 		let mut addr_map = Vec::new();
