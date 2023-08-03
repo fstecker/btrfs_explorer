@@ -1,19 +1,48 @@
-mod btrfs_structs;
+#![feature(io_error_other)]
 
+mod btrfs_structs;
+mod addrmap;
+
+use addrmap::AddressMap;
 use memmap2::Mmap;
 use std::fs::File;
+use std::io::Error as IOError;
+use anyhow::Error as AError;
 use rouille::Request;
 use rouille::Response;
-use btrfs_structs::{ItemType, ParseBin, Key, Item, Leaf, NodeHeader};
+use btrfs_structs::{ItemType, ParseBin, Key, Item, Leaf, NodeHeader, NODE_SIZE, Superblock, Value, LogToPhys};
 
 //const ACTIVE_NODES: &'static[usize] = &[0x14000, 0x18000, 0x1c000, 0x20000, 0x28000, 0x2c000, 0x3c000, 0x40000];
 
-fn main() -> Result<(), std::io::Error> {
+const EXTENT_TREE: u64 = 2;
+const FS_TREE: u64 = 5;
+
+fn main() -> Result<(), IOError> {
 	let file = File::open("../image")?;
 	let image = unsafe { Mmap::map(&file)? };
 
+	let addr = AddressMap::new(&image).map_err(|e|IOError::other(e))?;
+	let superblock = Superblock::parse(&image[0x10000..]).map_err(|e|IOError::other(e))?;
+
+	let chunk_root_phys = addr.to_phys(superblock.chunk_root).unwrap() as usize;
+	let root_phys = addr.to_phys(superblock.root).unwrap() as usize;
+
+	let root_tree_leaf = Leaf::parse(&image[root_phys .. root_phys + NODE_SIZE]).map_err(|e|IOError::other(e))?;
+
+	let root_key = Key::new(EXTENT_TREE, ItemType::Root, 0);
+	let root = root_tree_leaf.find_key(root_key).unwrap();
+
+	let root_addr = if let Value::Root(root_item) = root.value {
+		addr.to_phys(root_item.bytenr)
+	} else {
+		None
+	}.unwrap() as usize;
+
+	let tree_leaf = Leaf::parse(&image[root_addr .. root_addr + NODE_SIZE]).map_err(|e|IOError::other(e))?;
+
+	println!("{:#?}", &tree_leaf);
+
 //	println!("{:#?}", Leaf::parse(&image[0x253c000..0x2540000]));
-	println!("{:#?}", Leaf::parse(&image[0x1d04000..0x1d08000]));
 
 	Ok(())
 }
