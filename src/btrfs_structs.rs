@@ -2,7 +2,6 @@ use binparse_derive::AllVariants;
 use binparse_derive::ParseBin;
 use std::fmt;
 use std::error;
-use std::io;
 use std::ffi::CString;
 
 /***** BTRFS structures *****/
@@ -13,9 +12,9 @@ pub const NODE_SIZE: usize = 0x4000;
 #[derive(Debug,Clone,Copy,AllVariants,PartialEq,Eq,PartialOrd,Ord)]
 #[repr(u8)]
 pub enum ItemType {
-	Invalid = 0x00,
+	Invalid = 0x00,           // invalid
 	Inode = 0x01,             // implemented
-	Ref = 0x0c,               // TODO
+	Ref = 0x0c,               // implemented
 	ExtRef = 0x0d,
 	XAttr = 0x18,
 	VerityDesc = 0x24,
@@ -23,15 +22,15 @@ pub enum ItemType {
 	Orphan = 0x30,
 	DirLog = 0x3c,
 	DirLogIndex = 0x48,
-	Dir = 0x54,               // implemented (better with len feature)
-	DirIndex = 0x60,          // TODO
+	Dir = 0x54,               // implemented (better with len feature; allow multiple?)
+	DirIndex = 0x60,          // implemented
 	ExtentData = 0x6c,        // implemented
 	ExtentCsum = 0x80,
 	Root = 0x84,              // implemented
-	RootBackref = 0x90,
+	RootBackRef = 0x90,
 	RootRef = 0x9c,
-	Extent = 0xa8,            // implemented (except extra data)
-	Metadata = 0xa9,          // implemented (except extra data)
+	Extent = 0xa8,            // implemented (with only one version of extra data)
+	Metadata = 0xa9,          // implemented (with only one version of extra data)
 	TreeBlockRef = 0xb0,
 	ExtentDataRef = 0xb2,
 	ExtentRefV0 = 0xb4,
@@ -73,12 +72,14 @@ pub enum Value {
 	Chunk(ChunkItem),
 	Root(RootItem),
 	Dir(DirItem),
+	DirIndex(DirItem),
 	FreeSpaceInfo(FreeSpaceInfoItem),
 	FreeSpaceExtent,
 	UUIDSubvol(UUIDSubvolItem),
 	Dev(DevItem),
 	DevExtent(DevExtentItem),
 	ExtentData(ExtentDataItem),
+	Ref(RefItem),
 	Unknown(Vec<u8>),
 }
 
@@ -169,6 +170,28 @@ pub struct Leaf {
 
 #[allow(unused)]
 #[derive(Debug,Clone,ParseBin)]
+pub struct KeyPointer {
+	pub key: Key,
+	pub ptr: u64,
+	pub generation: u64,
+}
+
+#[allow(unused)]
+#[derive(Debug,Clone)]
+pub struct InteriorNode {
+	pub header: NodeHeader,
+	pub children: Vec<KeyPointer>,
+}
+
+#[allow(unused)]
+#[derive(Debug,Clone)]
+pub enum Node {
+	Interior(InteriorNode),
+	Leaf(Leaf),
+}
+
+#[allow(unused)]
+#[derive(Debug,Clone,ParseBin)]
 pub struct BlockGroupItem {
 	pub used: u64,
 	pub chunk_objectid: u64,
@@ -176,12 +199,17 @@ pub struct BlockGroupItem {
 }
 
 #[allow(unused)]
-#[derive(Debug,Clone,ParseBin)]
+#[derive(Debug,Clone)]
 pub struct ExtentItem {
 	pub refs: u64,
 	pub generation: u64,
 	pub flags: u64,
-	pub data: Vec<u8>,
+	//	pub data: Vec<u8>,
+
+	// this is only correct if flags == 2, fix later!
+	pub block_refs: Vec<(ItemType, u64)>,
+//	pub tree_block_key_type: ItemType,
+//	pub tree_block_key_id: u64,
 }
 
 #[allow(unused)]
@@ -357,6 +385,39 @@ pub struct ExtentDataHeader {
 	extent_type: u8,
 }
 
+#[allow(unused)]
+#[derive(Debug,Clone,ParseBin)]
+pub struct RefItem {
+	index: u64,
+	name_len: u16,
+
+	//	#[len = "name_len"]
+	name: Vec<u8>,
+}
+
+#[allow(unused)]
+#[repr(u64)]
+#[derive(Clone,Copy,Debug)]
+pub enum TreeID {
+	Root = 1,
+	Extent = 2,
+	Chunk = 3,
+	Dev = 4,
+	FS = 5,
+	RootDir = 6,
+	CSum = 7,
+	Quota = 8,
+	UUID = 9,
+	FreeSpace = 10,
+	BlockGroup = 11,
+}
+
+impl From<TreeID> for u64 {
+	fn from(value: TreeID) -> u64 {
+		value as u64
+	}
+}
+
 /***** trait for parsing, and implementations for basic types *****/
 // most of the more complex types will be parsed using derive macros
 
@@ -383,12 +444,6 @@ impl From<&str> for ParseError {
 	}
 }
 
-impl From<ParseError> for io::Error {
-	fn from(value: ParseError) -> io::Error {
-		io::Error::other(value)
-	}
-}
-
 pub trait ParseBin where Self: Sized {
 	fn parse_len(bytes: &[u8]) -> Result<(Self, usize), ParseError>;
 
@@ -400,7 +455,7 @@ pub trait ParseBin where Self: Sized {
 impl ParseBin for u8 {
 	fn parse_len(bytes: &[u8]) -> Result<(Self, usize), ParseError> {
 		if bytes.len() < 1 {
-			Err("not enough data".into())
+			err!("not enough data")
 		} else {
 			Ok((bytes[0], 1))
 		}
@@ -410,7 +465,7 @@ impl ParseBin for u8 {
 impl ParseBin for u16 {
 	fn parse_len(bytes: &[u8]) -> Result<(Self, usize), ParseError> {
 		if bytes.len() < 2 {
-			Err("not enough data".into())
+			err!("not enough data")
 		} else {
 			let result = u16::from_le_bytes(bytes[0..2].try_into().unwrap());
 			Ok((result, 2))
@@ -421,7 +476,7 @@ impl ParseBin for u16 {
 impl ParseBin for u32 {
 	fn parse_len(bytes: &[u8]) -> Result<(Self, usize), ParseError> {
 		if bytes.len() < 4 {
-			Err("not enough data".into())
+			err!("not enough data")
 		} else {
 			let result = u32::from_le_bytes(bytes[0..4].try_into().unwrap());
 			Ok((result, 4))
@@ -432,7 +487,7 @@ impl ParseBin for u32 {
 impl ParseBin for u64 {
 	fn parse_len(bytes: &[u8]) -> Result<(Self, usize), ParseError> {
 		if bytes.len() < 8 {
-			Err("not enough data".into())
+			err!("not enough data")
 		} else {
 			let result = u64::from_le_bytes(bytes[0..8].try_into().unwrap());
 			Ok((result, 8))
@@ -443,7 +498,7 @@ impl ParseBin for u64 {
 impl<const N: usize> ParseBin for [u8; N] {
 	fn parse_len(bytes: &[u8]) -> Result<([u8; N], usize), ParseError> {
 		if bytes.len() < N {
-			Err("not enough data".into())
+			err!("not enough data")
 		} else {
 			Ok((bytes[0..N].try_into().unwrap(), N))
 		}
@@ -489,63 +544,99 @@ impl ParseBin for ItemType {
 	}
 }
 
-impl ParseBin for Leaf {
-	fn parse_len(bytes: &[u8]) -> Result<(Leaf, usize), ParseError> {
+impl ParseBin for Node {
+	fn parse_len(bytes: &[u8]) -> Result<(Node, usize), ParseError> {
 		if bytes.len() < 0x65 {
-			return Err("not enough data".into());
+			return err!("Not enough data to parse node header");
 		}
 
 		let header = NodeHeader::parse(&bytes[0..0x65])?;
-		let mut items = Vec::new();
 
-		for i in 0..header.nritems as usize {
-			let key =    Key::parse(&bytes[i*0x19 + 0x65        .. i*0x19 + 0x65 + 0x11])?;
-			let offset = u32::parse(&bytes[i*0x19 + 0x65 + 0x11 .. i*0x19 + 0x65 + 0x15])?;
-			let size =   u32::parse(&bytes[i*0x19 + 0x65 + 0x15 .. i*0x19 + 0x65 + 0x19])?;
+		if header.level > 0 {
+			// interior node
+			let mut children = Vec::new();
+			let num = header.nritems as usize;
 
-			let data_slice = &bytes[0x65 + offset as usize ..
-									0x65 + offset as usize + size as usize];
+			for i in 0 .. num {
+				children.push(KeyPointer::parse(&bytes[0x65 + i*0x21 .. 0x86 + i*0x21])?);
+			}
 
-			let value = match key.key_type {
-				ItemType::BlockGroup =>
-					Value::BlockGroup(BlockGroupItem::parse(data_slice)?),
-				ItemType::Metadata =>
-					Value::Extent(ExtentItem::parse(data_slice)?),
-				ItemType::Extent =>
-					Value::Extent(ExtentItem::parse(data_slice)?),
-				ItemType::Inode =>
-					Value::Inode(InodeItem::parse(data_slice)?),
-				ItemType::Root =>
-					Value::Root(RootItem::parse(data_slice)?),
-				ItemType::Dir =>
-					Value::Dir(DirItem::parse(data_slice)?),
-				ItemType::Chunk =>
-					Value::Chunk(ChunkItem::parse(data_slice)?),
-				ItemType::FreeSpaceInfo =>
-					Value::FreeSpaceInfo(FreeSpaceInfoItem::parse(data_slice)?),
-				ItemType::FreeSpaceExtent =>
-					Value::FreeSpaceExtent,
-				ItemType::UUIDSubvol =>
-					Value::UUIDSubvol(UUIDSubvolItem::parse(data_slice)?),
-				ItemType::Dev =>
-					Value::Dev(DevItem::parse(data_slice)?),
-				ItemType::DevExtent =>
-					Value::DevExtent(DevExtentItem::parse(data_slice)?),
-				ItemType::ExtentData =>
-					Value::ExtentData(ExtentDataItem::parse(data_slice)?),
-				_ =>
-					Value::Unknown(Vec::from(data_slice)),
-			};
+			Ok((Node::Interior(InteriorNode { header, children }), NODE_SIZE))
+		} else {
+			// leaf node
+			let mut items = Vec::new();
 
-			items.push(Item { key, value });
+			for i in 0..header.nritems as usize {
+				let key =    Key::parse(&bytes[i*0x19 + 0x65        .. i*0x19 + 0x65 + 0x11])?;
+				let offset = u32::parse(&bytes[i*0x19 + 0x65 + 0x11 .. i*0x19 + 0x65 + 0x15])?;
+				let size =   u32::parse(&bytes[i*0x19 + 0x65 + 0x15 .. i*0x19 + 0x65 + 0x19])?;
+
+				let data_slice = &bytes[0x65 + offset as usize ..
+										0x65 + offset as usize + size as usize];
+
+				let value = match key.key_type {
+					ItemType::BlockGroup =>
+						Value::BlockGroup(BlockGroupItem::parse(data_slice)?),
+					ItemType::Metadata => {
+						let item = ExtentItem::parse(data_slice)?;
+						if item.flags != 2 || item.refs > 1 {
+							println!("Metadata item with refs = {}, flags = {}, data = {:x?}", item.refs, item.flags, &data_slice[0x18..]);
+						}
+						Value::Extent(item)
+					},
+					ItemType::Extent =>
+						Value::Extent(ExtentItem::parse(data_slice)?),
+					ItemType::Inode =>
+						Value::Inode(InodeItem::parse(data_slice)?),
+					ItemType::Root =>
+						Value::Root(RootItem::parse(data_slice)?),
+					ItemType::Dir =>
+						Value::Dir(DirItem::parse(data_slice)?),
+					ItemType::DirIndex =>
+						Value::DirIndex(DirItem::parse(data_slice)?),
+					ItemType::Chunk =>
+						Value::Chunk(ChunkItem::parse(data_slice)?),
+					ItemType::FreeSpaceInfo =>
+						Value::FreeSpaceInfo(FreeSpaceInfoItem::parse(data_slice)?),
+					ItemType::FreeSpaceExtent =>
+						Value::FreeSpaceExtent,
+					ItemType::UUIDSubvol =>
+						Value::UUIDSubvol(UUIDSubvolItem::parse(data_slice)?),
+					ItemType::Dev =>
+						Value::Dev(DevItem::parse(data_slice)?),
+					ItemType::DevExtent =>
+						Value::DevExtent(DevExtentItem::parse(data_slice)?),
+					ItemType::ExtentData =>
+						Value::ExtentData(ExtentDataItem::parse(data_slice)?),
+					ItemType::Ref =>
+						Value::Ref(RefItem::parse(data_slice)?),
+					_ =>
+						Value::Unknown(Vec::from(data_slice)),
+				};
+
+				items.push(Item { key, value });
+			}
+
+			Ok((Node::Leaf(Leaf { header, items }), NODE_SIZE))
 		}
+	}
+}
 
-		let result = Leaf {
-			header,
-			items,
-		};
+impl ParseBin for InteriorNode {
+	fn parse_len(bytes: &[u8]) -> Result<(Self, usize), ParseError> {
+		match Node::parse_len(bytes)? {
+			(Node::Interior(int_node), len) => Ok((int_node, len)),
+			_ => err!("Expected interior node, found leaf"),
+		}
+	}
+}
 
-		Ok((result, NODE_SIZE))
+impl ParseBin for Leaf {
+	fn parse_len(bytes: &[u8]) -> Result<(Self, usize), ParseError> {
+		match Node::parse_len(bytes)? {
+			(Node::Leaf(leaf_node), len) => Ok((leaf_node, len)),
+			_ => err!("Expected leaf, found interior node"),
+		}
 	}
 }
 
@@ -567,27 +658,24 @@ impl ParseBin for ExtentDataItem {
 	}
 }
 
-/***** looking up keys *****/
+impl ParseBin for ExtentItem {
+	fn parse_len(bytes: &[u8]) -> Result<(Self, usize), ParseError> {
+		let refs = u64::parse(bytes)?;
+		let generation = u64::parse(&bytes[0x08..])?;
+		let flags = u64::parse(&bytes[0x10..])?;
 
-impl Leaf {
-	pub fn find_key(&self, key: Key) -> Option<Item> {
-		self.items.iter().find(|x|x.key == key).map(|x|x.clone())
+		let mut block_refs = Vec::new();
+
+		if flags & 0x03 == 0x02 {
+			for i in 0 .. refs as usize {
+				let key_type = ItemType::parse(&bytes[0x18 + i*0x09 .. ])?;
+				let key_id = u64::parse(&bytes[0x19 + i*0x09 .. ])?;
+				block_refs.push((key_type, key_id));
+			}
+		}
+
+		Ok((ExtentItem { refs, generation, flags, block_refs }, 0x18 + refs as usize * 0x09))
 	}
-}
-
-pub fn node_at_log<'a, T: LogToPhys>(image: &'a [u8], addr: &T, log: u64) -> Option<&'a [u8]> {
-	let phys_addr = addr.to_phys(log)?;
-	Some(&image[phys_addr as usize .. phys_addr as usize + NODE_SIZE])
-}
-
-pub trait LogToPhys {
-	fn to_phys(&self, log: u64) -> Option<u64>;
-}
-
-pub fn find_key_in_tree<T: LogToPhys>(image: &[u8], addr: &T, root_addr_log: u64, key: Key) -> Option<Item> {
-	// assuming level is 0
-	let leaf = Leaf::parse(node_at_log(image, addr, root_addr_log)?).ok()?;
-	leaf.find_key(key)
 }
 
 /***** prettier debug output for UUIDs and checksums *****/

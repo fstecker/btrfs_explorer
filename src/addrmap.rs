@@ -1,7 +1,10 @@
-use crate::btrfs_structs::{ParseBin, Key, ChunkItem, Leaf, Value, Superblock, LogToPhys, ParseError};
+use std::rc::Rc;
 
-#[derive(Debug)]
-pub struct AddressMap(Vec<(u64,u64,Vec<(u64,u64)>)>);
+use crate::btrfs_structs::{ParseBin, Key, ChunkItem, Value, Superblock, ParseError, NODE_SIZE};
+use crate::btrfs_lookup::Tree;
+
+#[derive(Debug, Clone)]
+pub struct AddressMap(pub Vec<(u64,u64,Vec<(u64,u64)>)>);
 
 // TODO: support for internal nodes, multiple devices?
 impl AddressMap {
@@ -9,16 +12,15 @@ impl AddressMap {
 		let superblock = Superblock::parse(&image[0x10000..])?;
 		let bootstrap_addr = AddressMap::from_superblock(&superblock)?;
 
-		let chunk_root_log = superblock.chunk_root;
-		println!("Chunk Tree Root Logical Address: {:016x}", chunk_root_log);
-
-		let chunk_root_phys = bootstrap_addr.to_phys(chunk_root_log).unwrap();
-		println!("Chunk Tree Root Physical Address: {:016x}", chunk_root_phys);
-
-		let chunk_root = Leaf::parse(&image[chunk_root_phys as usize..])?;
+		let chunk_tree = Tree {
+			image: image,
+			addr_map: Rc::new(bootstrap_addr),
+			root_addr_log: superblock.chunk_root,
+		};
 
 		let mut addr_map = Vec::new();
-		for item in chunk_root.items {
+
+		for item in chunk_tree.iter() {
 			let chunk_key = item.key;
 			if let Value::Chunk(chunk_value) = item.value {
 				addr_map.push((
@@ -31,8 +33,11 @@ impl AddressMap {
 			}
 		}
 
+		// almost certainly unnecessary?
 		addr_map.sort_by_key(|x|x.0);
-		println!("Address Table: {:?}", addr_map);
+
+//		addr_map.iter().for_each(|x| println!("{:x?}", x));
+
 		Ok(AddressMap(addr_map))
 	}
 
@@ -57,7 +62,6 @@ impl AddressMap {
 		}
 
 		addr_map.sort_by_key(|x|x.0);
-		println!("Bootstrap Address Table: {:?}", addr_map);
 		Ok(AddressMap(addr_map))
 	}
 }
@@ -83,4 +87,17 @@ impl LogToPhys for AddressMap {
 			None
 		}
 	}
+}
+
+
+pub fn node_at_log<'a, T: LogToPhys>(image: &'a [u8], addr: &T, log: u64) -> Result<&'a [u8], ParseError> {
+	if let Some(phys_addr) = addr.to_phys(log) {
+		Ok(&image[phys_addr as usize .. phys_addr as usize + NODE_SIZE])
+	} else {
+		err!("Logical address {:x} could not be translated to physical address", log)
+	}
+}
+
+pub trait LogToPhys {
+	fn to_phys(&self, log: u64) -> Option<u64>;
 }
