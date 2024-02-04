@@ -63,6 +63,16 @@ pub struct Key {
 	pub key_offset: u64,
 }
 
+impl Key {
+	pub fn new(key_id: u64, key_type: ItemType, key_offset: u64) -> Key {
+		Key { key_id, key_type, key_offset }
+	}
+
+	pub fn id(key_id: u64) -> Key {
+		Key { key_id, key_type: ItemType::Invalid, key_offset: 0 }
+	}
+}
+
 #[allow(unused)]
 #[derive(Debug,Clone)]
 pub enum Value {
@@ -709,8 +719,16 @@ impl fmt::Debug for Checksum {
 	}
 }
 
-impl Key {
-	pub fn new(key_id: u64, key_type: ItemType, key_offset: u64) -> Key {
-		Key { key_id, key_type, key_offset }
-	}
+macro_rules! key {
+	($arg1:expr) => {
+		btrfs_structs::Key { key_id: $arg1, key_type: btrfs_structs::ItemType::Invalid, key_offset: 0 }
+	};
+	($arg1:expr, $arg2:expr) => {
+		btrfs_structs::Key { key_id: $arg1, key_type: $arg2, key_offset: 0 }
+	};
+	($arg1:expr, $arg2:expr, $arg3:expr) => {
+		btrfs_structs::Key { key_id: $arg1, key_type: $arg2, key_offset: $arg3 }
+	};
 }
+
+pub(crate) use key;

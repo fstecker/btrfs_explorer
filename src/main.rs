@@ -1,17 +1,15 @@
-use memmap2::{Mmap, MmapOptions};
-use std::fs::File;
-use rouille::Request;
-use rouille::Response;
-use rouille::router;
-use std::iter;
-use std::env;
-use std::{fs::OpenOptions, os::unix::fs::OpenOptionsExt};
-use std::collections::HashMap;
-
-use parsebtrfs::btrfs_structs::{TreeID, Value::Extent, Value::BlockGroup, ParseError, NODE_SIZE, ItemType, Node, ParseBin};
-use parsebtrfs::btrfs_lookup::Tree;
-
-use parsebtrfs::addrmap::{AddressMap, LogToPhys};
+use std::{
+	iter,
+	env,
+	fs::OpenOptions,
+	collections::HashMap,
+};
+use memmap2::Mmap;
+use rouille::{Request, Response, router};
+use parsebtrfs::{
+	btrfs_structs::{TreeID, Value::Extent, Value::BlockGroup, ParseError, NODE_SIZE, ItemType},
+	btrfs_lookup::Tree,
+};
 
 const COLORS: &[&str] = &["#e6194b", "#3cb44b", "#ffe119", "#4363d8", "#f58231", "#911eb4", "#46f0f0", "#f032e6", "#bcf60c", "#fabebe", "#008080", "#e6beff", "#9a6324", "#fffac8", "#800000", "#aaffc3", "#808000", "#ffd8b1", "#000075", "#808080", "#000000"];
 

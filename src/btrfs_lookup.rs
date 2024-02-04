@@ -1,9 +1,11 @@
 use std::rc::Rc;
-use std::ops::Deref;
+use std::ops::{Deref, RangeBounds};
 
 use crate::btrfs_structs::{Leaf, Key, Item, InteriorNode, Node, ParseError, ParseBin, Value, Superblock, ItemType};
 use crate::addrmap::{node_at_log, LogToPhys, AddressMap};
 
+/// represents a B-Tree inside a filesystem image. Can be used to look up keys,
+/// and handles the tree traversal and the virtual address translation.
 pub struct Tree<'a> {
 	pub image: &'a [u8],
 	pub addr_map: Rc<AddressMap>,
@@ -16,7 +18,7 @@ impl<'a> Tree<'a> {
 		let superblock = Superblock::parse(&image[0x10000..])?;
 
 		let root_tree = Tree {
-			image: image,
+			image,
 			addr_map: Rc::clone(&addr_map),
 			root_addr_log: superblock.root
 		};
@@ -94,7 +96,7 @@ impl Tree<'_> {
 
 /***** iterator *****/
 
-pub struct Iter<'a> {
+pub struct RangeIter<'a, R: RangeBounds<Key>, F: Fn(Key) -> Key = fn(Key) -> Key> {
 	tree: &'a Tree<'a>,
 
 	// path to the last returned item
@@ -102,27 +104,28 @@ pub struct Iter<'a> {
 	leaf: Option<Box<Leaf>>,
 	indices: Vec<usize>,
 
-	lower_limit: Option<Key>,
-	upper_limit: Option<Key>,
+	bounds: R,
+	skip_fn: F,
 }
 
 impl Tree<'_> {
-	pub fn iter<'a>(&'a self) -> Iter<'a> {
+	pub fn iter<'a>(&'a self) -> RangeIter<'a> {
 		self.range(None, None)
 	}
 
-	pub fn range<'a>(&'a self, lower: Option<Key>, upper: Option<Key>) -> Iter<'a> {
-		Iter {
+	pub fn range<'a>(&'a self, lower: Option<Key>, upper: Option<Key>) -> RangeIter<'a> {
+		RangeIter {
 			tree: self,
 			nodes: Vec::new(),
 			leaf: None,
 			indices: Vec::new(), // in nodes and leaf
 			lower_limit: lower,
 			upper_limit: upper,
+			skip_fn: |x|x
 		}
 	}
 
-	pub fn range_id<'a>(&'a self, id: u64) -> Iter<'a> {
+	pub fn range_id<'a>(&'a self, id: u64) -> RangeIter<'a> {
 		if id == u64::MAX {
 			self.range(
 				Some(Key::new(id, ItemType::Invalid, 0)),
@@ -135,9 +138,29 @@ impl Tree<'_> {
 			)
 		}
 	}
+
+	/// given a tree, a range of indices, and two "skip functions", produces a double
+	/// ended iterator which iterates through the keys contained in the range, in ascending
+	/// or descending order.
+
+	/// the skip functions are ignored for now, but are intended as an optimization:
+	/// after a key `k` was returned by the iterator (or the reverse iterator), all keys
+	/// strictly lower than `forward_skip_fn(k)` are skipped (resp. all keys strictly above
+	/// `backward_skip_fn` are skipped.
+	pub fn range_with_skip<'a, R, F>(&'a self, range: R, forward_skip_fn: F, backward_skip_fn: F) -> RangeIter<'a, F>
+	where
+		R: RangeBounds<Key>,
+		F: Fn(Key) -> Key {
+		RangeIter {
+			tree: self,
+			nodes: Vec::new(),
+			leaf: None,
+			indices: Vec::new(),
+		}
+	}
 }
 
-impl Iter<'_> {
+impl<F: Fn(Key) -> Key> RangeIter<'_, F> {
 	fn move_down_and_get_first_item(&mut self, mut node_addr: u64) -> Option<Item> {
 		loop {
 			let node = Node::parse(node_at_log(self.tree.image, self.tree.addr_map.deref(), node_addr).ok()?).ok()?;
@@ -190,10 +213,9 @@ impl Iter<'_> {
 			}
 		}
 	}
-
 }
 
-impl Iterator for Iter<'_> {
+impl<F: Fn(Key) -> Key> Iterator for RangeIter<'_, F> {
 	type Item = Item;
 
 	// for now we just silently stop when we encounter an error, maybe that isn't the best solution
@@ -267,7 +289,7 @@ impl Iterator for Iter<'_> {
 				};
 
 				// first first item under this node
-				self.move_down_and_get_first_item(node_addr)
+				return self.move_down_and_get_first_item(node_addr)
 					.filter(|item|self.upper_limit.is_none() || item.key < self.upper_limit.unwrap())
 			}
 		}
