@@ -73,6 +73,8 @@ impl Key {
 	}
 }
 
+pub const ZERO_KEY: Key = Key {key_id: 0, key_type: ItemType::Invalid, key_offset: 0};
+
 #[allow(unused)]
 #[derive(Debug,Clone)]
 pub enum Value {
