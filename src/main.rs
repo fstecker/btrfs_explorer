@@ -3,12 +3,14 @@ use std::{
 	env,
 	fs::OpenOptions,
 	collections::HashMap,
+	str::FromStr,
+	fs::File,
 };
 use memmap2::Mmap;
 use rouille::{Request, Response, router};
 use parsebtrfs::{
-	btrfs_structs::{TreeID, Value::Extent, Value::BlockGroup, ParseError, NODE_SIZE, ItemType},
-	btrfs_lookup::Tree,
+	btrfs_structs::{TreeID, Value::Extent, Value::BlockGroup, ParseError, NODE_SIZE, ItemType, Item, RootItem, Value, Key, ExtentDataBody},
+	btrfs_lookup::Tree, key,
 };
 
 const COLORS: &[&str] = &["#e6194b", "#3cb44b", "#ffe119", "#4363d8", "#f58231", "#911eb4", "#46f0f0", "#f032e6", "#bcf60c", "#fabebe", "#008080", "#e6beff", "#9a6324", "#fffac8", "#800000", "#aaffc3", "#808000", "#ffd8b1", "#000075", "#808080", "#000000"];
@@ -38,7 +40,11 @@ fn main() -> Result<(), MainError> {
 		router!(
 			request,
 			(GET) ["/"] => http_main_boxes(&image, request),
+			(GET) ["/root"] => http_root(&image, None, request),
+			(GET) ["/tree/{tree}", tree: String] => http_tree(&image, &tree, None, request),
+			(GET) ["/tree/{tree}/{key}", tree: String, key: String] => http_tree(&image, &tree, Some(&key), request),
 			(GET) ["/favicon.ico"] => Response::empty_404(),
+			(GET) ["/style.css"] => Response::from_file("text/css", File::open("style.css").unwrap()),
 			_ => Response::empty_404(),
 		)
 	});
@@ -46,23 +52,55 @@ fn main() -> Result<(), MainError> {
 
 static CIRCLE_IMAGE: &str =
 	"data:image/png;base64,\
-	 iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAABhGlDQ1BJQ0MgcHJvZmlsZQAAKJF9\
-	 kT1Iw0AcxV9bpUUqInYo4pChOtnFLxxrFYpQIdQKrTqYXPoFTRqSFBdHwbXg4Mdi1cHFWVcHV0EQ\
-	 /ABxdXFSdJES/5cUWsR4cNyPd/ced+8Af7PKVLMnAaiaZWRSSSGXXxWCrwhhEAFEMS0xU58TxTQ8\
-	 x9c9fHy9i/Ms73N/jn6lYDLAJxAnmG5YxBvEM5uWznmfOMLKkkJ8Tjxu0AWJH7kuu/zGueSwn2dG\
-	 jGxmnjhCLJS6WO5iVjZU4inimKJqlO/Puaxw3uKsVuusfU/+wnBBW1nmOs0RpLCIJYgQIKOOCqqw\
-	 EKdVI8VEhvaTHv5hxy+SSyZXBYwcC6hBheT4wf/gd7dmcXLCTQongd4X2/4YBYK7QKth29/Htt06\
-	 AQLPwJXW8deawOwn6Y2OFjsCBraBi+uOJu8BlztA9EmXDMmRAjT9xSLwfkbflAeGboG+Nbe39j5O\
-	 H4AsdZW+AQ4OgbESZa97vDvU3du/Z9r9/QChS3K5hXof0gAAAAZiS0dEAP8A/wD/oL2nkwAAAAlw\
-	 SFlzAAAuIwAALiMBeKU/dgAAAAd0SU1FB+cIEQMcKM7EsV8AAAA/SURBVBjTY2CgGfj//7/8////\
-	 J/3///8NFE/6//+/PDaFk/5jgknYFL7BovANTJ6JWKchK1yGRX4Z+Z6hGgAAmotacR/hRugAAAAA\
-	 SUVORK5CYII=";
+	 iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAP0lEQVQY02NgoBn4//+//P///yf9\
+	 ////DRRP+v//vzw2hZP+Y4JJ2BS+waLwDUyeiVinIStchkV+GfmeoRoAAJqLWnEf4UboAAAAAElF\
+	 TkSuQmCC";
+
+static HTML_HEADER: &str = r###"<html>
+<head>
+<link rel="stylesheet" href="/style.css">
+<script>
+document.addEventListener("DOMContentLoaded", function() {
+  folds = document.getElementsByClassName("fold");
+  for(i = 0; i < folds.length; i++) {
+//    folds[i].classList.add("open");
+    folds[i].addEventListener("click", (event) => {
+      folds[i].classList.add("open");
+    });
+  }
+});
+</script>
+</head>
+<body>
+"###;
+
+static HTML_FOOTER: &str = r###"</body>
+</html>
+"###;
 
 static EXPLANATION_TEXT: &str = "\
 <h3>Chunks</h3>
 <p>On the highest level, btrfs splits the disk into <b>chunks</b> (also called <b>block groups</b>). They can have different sizes, with 1GiB being typical in a large file system. Each chunk can either contain data or metadata.<p>
 
 <p>Here we look at the metadata chunks. They contain the B-treesm which btrfs gets its name from. They are key-value stores for different kinds of information. For example, the filesystem tree stores which files and directories are in the filesystem, and the extent tree stores which areas of the disk are in use. Each B-tree consists of a number of 16KiB <b>nodes</b>, here symbolized by colorful boxes, with the color indicating which tree the node belongs to. Most of the nodes are <b>leaves</b>, which contain the actual key-value pairs. The others are <b>interior nodes</b>, and we indicate them with a little white circle. They are important to find the leaf a key is stored in.</p>";
+
+fn root_key_desc(id: u64) -> Option<&'static str> {
+	match id {
+		1 => Some("root"),
+		2 => Some("extent"),
+		3 => Some("chunk"),
+		4 => Some("device"),
+		5 => Some("filesystem"),
+		6 => Some("root directory"),
+		7 => Some("checksum"),
+		8 => Some("quota"),
+		9 => Some("UUID"),
+		10 => Some("free space"),
+		11 => Some("block group"),
+		0xffff_ffff_ffff_fff7 => Some("data reloc"),
+		_ => None,
+	}
+}
 
 fn http_main_boxes(image: &[u8], _req: &Request) -> Response {
 	let mut treecolors: HashMap<u64, &str> = HashMap::new();
@@ -265,6 +303,137 @@ fn http_main_boxes(image: &[u8], _req: &Request) -> Response {
 
 	Response::html(result)
 }
+
+fn html_item_row(key: Key, value: String, index: usize) -> String {
+	let even = if index % 2 == 0 { "even" } else { "odd" };
+	format!("<tr class = \"{even}\"><td>{:X}</td><td>{:?}</td><td>{:X}</td><td>{}</td></tr>\n",
+			key.key_id, key.key_type, key.key_offset, value)
+}
+
+fn html_item_row_id_desc(key: Key, value: String, index: usize, desc: &str) -> String {
+	let even = if index % 2 == 0 { "even" } else { "odd" };
+	format!("<tr class = \"{even}\"><td>{}</td><td>{:?}</td><td>{:X}</td><td>{}</td></tr>\n",
+			desc, key.key_type, key.key_offset, value)
+}
+
+fn item_value_string(tree_id: u64, key: Key, val: &Value) -> String {
+	match val {
+		Value::Root(_) => {
+			format!("<a href=\"/tree/{}\">go</a>", key.key_id)
+		},
+		Value::Dir(dir_item) =>
+			format!("name: {:?}, location: <a href=\"/tree/{}/{:x}\">{:X}<a>",
+					&dir_item.name,
+					tree_id,
+					dir_item.location.key_id,
+					dir_item.location.key_id),
+		Value::DirIndex(dir_item) =>
+			format!("name: {:?}, location: <a href=\"/tree/{}/{:x}\">{:X}<a>",
+					&dir_item.name,
+					tree_id,
+					dir_item.location.key_id,
+					dir_item.location.key_id),
+		Value::Inode(inode_item) =>
+			format!("mode: {:o}, ctime: {}, mtime: {}, otime: {}",
+					inode_item.mode,
+					inode_item.ctime.sec,
+					inode_item.mtime.sec,
+					inode_item.otime.sec),
+		Value::ExtentData(extent_data_item) =>
+			match &extent_data_item.data {
+				ExtentDataBody::Inline(data) => format!("inline, len: {}", data.len()),
+				ExtentDataBody::External(ext_extent) =>
+					format!("external, disk_bytenr: {}, disk_num_bytes: {}, offset: {}, num_bytes: {}",
+							ext_extent.disk_bytenr,
+							ext_extent.disk_num_bytes,
+							ext_extent.offset,
+							ext_extent.num_bytes),
+			},
+		Value::Ref(ref_item) =>
+			format!("name: {:?}, index: {}",
+					&ref_item.name,
+					ref_item.index),
+		Value::Extent(extent_item) =>
+			format!("flags: {}, block_refs: {:?}", extent_item.flags, extent_item.block_refs),
+		Value::BlockGroup(blockgroup_item) =>
+			format!("used: {} bytes", blockgroup_item.used),
+		Value::DevExtent(dev_extent_item) =>
+			format!("chunk_tree: {}, chunk_offset: {:x}, length: {} bytes", dev_extent_item.chunk_tree, dev_extent_item.chunk_offset, dev_extent_item.length),
+		Value::UUIDSubvol(uuid_subvol_item) =>
+			format!("subvolume id: {}", uuid_subvol_item.subvol_id),
+		Value::FreeSpaceInfo(free_space_info) =>
+			format!("extent_count: {}, flags: {}", free_space_info.extent_count, free_space_info.flags),
+		Value::Dev(dev_item) =>
+			format!("total_bytes: {}", dev_item.total_bytes),
+		Value::Chunk(chunk_item) =>
+			format!("size: {}", chunk_item.size),
+		_ => {
+			println!("{:?}", val);
+			String::new()
+		},
+	}
+}
+
+fn http_tree_internal(tree: &Tree, tree_id: u64, key: Option<u64>) -> Response {
+	let mut table: Vec<String> = Vec::new();
+
+	table.push(String::from("<table><tbody>"));
+
+	let k = Key {key_id: key.unwrap_or(0), key_type: ItemType::Invalid, key_offset: 0};
+	let mut last_key_id: Option<u64> = None;
+	let mut key_index = 0;
+
+	for item in tree.range(k..).take(3000) {
+		if last_key_id.replace(item.key.key_id).filter(|x| *x != item.key.key_id).is_some() {
+			key_index += 1;
+		}
+
+		match &item.value {
+			Value::Root(_) => {
+				let id = match root_key_desc(item.key.key_id) {
+					Some(desc) => format!("{:X} ({})", item.key.key_id, desc),
+					None => format!("{:X}", item.key.key_id),
+				};
+				let value = item_value_string(tree_id, item.key, &item.value);
+				table.push(html_item_row_id_desc(item.key, value, key_index, &id));
+			},
+			_ => {
+				table.push(html_item_row(item.key, item_value_string(tree_id, item.key, &item.value), key_index));
+			},
+		}
+	}
+
+	table.push(String::from("</tbody></table>"));
+
+	let mut result = String::new();
+
+	result.push_str(HTML_HEADER);
+	result.extend(table.iter().map(<String as AsRef<str>>::as_ref));
+	result.push_str(HTML_FOOTER);
+
+	Response::html(result)
+
+}
+
+fn http_tree(image: &[u8], tree_id: &str, key: Option<&str>, _req: &Request) -> Response {
+	let key_id = key.and_then(|x|u64::from_str_radix(x, 16).ok());
+	let tree_id = u64::from_str(tree_id).unwrap();
+	let tree = if tree_id == 1 {
+		Tree::root(image).unwrap()
+	} else if tree_id == 3 {
+		Tree::chunk(image).unwrap()
+	} else {
+		Tree::new(image, tree_id).unwrap()
+	};
+	http_tree_internal(&tree, tree_id, key_id)
+}
+
+fn http_root(image: &[u8], key: Option<&str>, _req: &Request) -> Response {
+	let key_id = key.and_then(|x|u64::from_str_radix(x, 16).ok());
+	let tree = Tree::root(image).unwrap();
+	http_tree_internal(&tree, 1, key_id)
+}
+
 
 // ----- Error handling -----
 

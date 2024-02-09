@@ -2,8 +2,8 @@ use std::convert::identity;
 use std::rc::Rc;
 use std::ops::{Deref, RangeBounds, Bound};
 
-use crate::btrfs_structs::{Leaf, Key, Item, InteriorNode, Node, ParseError, ParseBin, Value, Superblock, ItemType, ZERO_KEY, DirItem};
-use crate::addrmap::{node_at_log, LogToPhys, AddressMap};
+use crate::btrfs_structs::{Leaf, Key, Item, InteriorNode, Node, ParseError, ParseBin, Value, Superblock, ItemType, ZERO_KEY};
+use crate::addrmap::{node_at_log, AddressMap};
 
 /// Represents a B-Tree inside a filesystem image. Can be used to look up keys,
 /// and handles the tree traversal and the virtual address translation.
@@ -40,9 +40,16 @@ impl<'a> Tree<'a> {
 		Ok(Tree { image, addr_map, root_addr_log: superblock.root })
 	}
 
+	pub fn chunk(image: &'a [u8]) -> Result<Tree<'a>, ParseError> {
+		let addr_map = Rc::new(AddressMap::new(image)?);
+		let superblock = Superblock::parse(&image[0x10000..])?;
+
+		Ok(Tree { image, addr_map, root_addr_log: superblock.chunk_root })
+	}
+
 	/// Read a node given its logical address
 	pub fn get_node(&self, addr: u64) -> Result<Rc<Node>, ParseError> {
-		eprintln!("Reading node at {:x}", addr);
+//		eprintln!("Reading node at {:x}", addr);
 
 		let node_data = node_at_log(self.image, self.addr_map.as_ref(), addr)?;
 		let node = Node::parse(node_data)?;

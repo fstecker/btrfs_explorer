@@ -311,63 +311,63 @@ pub struct RootItem {
 #[allow(unused)]
 #[derive(Debug,Clone,ParseBin)]
 pub struct DirItem {
-	location: Key,
-	transid: u64,
-	data_len: u16,
-	name_len: u16,
-	dir_type: u8,
+	pub location: Key,
+	pub transid: u64,
+	pub data_len: u16,
+	pub name_len: u16,
+	pub dir_type: u8,
 
 //	#[len = "name_len"]
-	name: CString,
+	pub name: CString,
 }
 
 #[allow(unused)]
 #[derive(Debug,Clone,ParseBin)]
 pub struct FreeSpaceInfoItem {
-	extent_count: u32,
-	flags: u32,
+	pub extent_count: u32,
+	pub flags: u32,
 }
 
 #[allow(unused)]
 #[derive(Debug,Clone,ParseBin)]
 pub struct UUIDSubvolItem {
-	subvol_id: u64,
+	pub subvol_id: u64,
 }
 
 #[allow(unused)]
 #[derive(Debug,Clone,ParseBin)]
 pub struct DevItem {
-	devid: u64,
-	total_bytes: u64,
-	bytes_used: u64,
-	io_align: u32,
-	io_width: u32,
-	sector_size: u32,
-	dev_type: u64,
-	generation: u64,
-	start_offset: u64,
-	dev_group: u32,
-	seek_speed: u8,
-	bandwidth: u8,
-	uuid: UUID,
-	fsid: UUID,
+	pub devid: u64,
+	pub total_bytes: u64,
+	pub bytes_used: u64,
+	pub io_align: u32,
+	pub io_width: u32,
+	pub sector_size: u32,
+	pub dev_type: u64,
+	pub generation: u64,
+	pub start_offset: u64,
+	pub dev_group: u32,
+	pub seek_speed: u8,
+	pub bandwidth: u8,
+	pub uuid: UUID,
+	pub fsid: UUID,
 }
 
 #[allow(unused)]
 #[derive(Debug,Clone,ParseBin)]
 pub struct DevExtentItem {
-	chunk_tree: u64,
-	chunk_objectid: u64,
-	chunk_offset: u64,
-	length: u64,
-	chunk_tree_uuid: UUID,
+	pub chunk_tree: u64,
+	pub chunk_objectid: u64,
+	pub chunk_offset: u64,
+	pub length: u64,
+	pub chunk_tree_uuid: UUID,
 }
 
 #[allow(unused)]
 #[derive(Debug,Clone)]
 pub struct ExtentDataItem {
-	header: ExtentDataHeader,
-	data: ExtentDataBody,
+	pub header: ExtentDataHeader,
+	pub data: ExtentDataBody,
 }
 
 #[allow(unused)]
@@ -380,31 +380,31 @@ pub enum ExtentDataBody {
 #[allow(unused)]
 #[derive(Debug,Clone,ParseBin)]
 pub struct ExternalExtent {
-	disk_bytenr: u64,
-	disk_num_bytes: u64,
-	offset: u64,
-	num_bytes: u64,
+	pub disk_bytenr: u64,
+	pub disk_num_bytes: u64,
+	pub offset: u64,
+	pub num_bytes: u64,
 }
 
 #[allow(unused)]
 #[derive(Debug,Clone,ParseBin)]
 pub struct ExtentDataHeader {
-	generation: u64,
-	ram_bytes: u64,
-	compression: u8,
-	encryption: u8,
-	other_encoding: u16,
-	extent_type: u8,
+	pub generation: u64,
+	pub ram_bytes: u64,
+	pub compression: u8,
+	pub encryption: u8,
+	pub other_encoding: u16,
+	pub extent_type: u8,
 }
 
 #[allow(unused)]
 #[derive(Debug,Clone,ParseBin)]
 pub struct RefItem {
-	index: u64,
-	name_len: u16,
+	pub index: u64,
+	pub name_len: u16,
 
 	//	#[len = "name_len"]
-	name: Vec<u8>,
+	pub name: CString,
 }
 
 #[allow(unused)]
@@ -721,6 +721,7 @@ impl fmt::Debug for Checksum {
 	}
 }
 
+#[macro_export]
 macro_rules! key {
 	($arg1:expr) => {
 		btrfs_structs::Key { key_id: $arg1, key_type: btrfs_structs::ItemType::Invalid, key_offset: 0 }
@@ -733,4 +734,4 @@ macro_rules! key {
 	};
 }
 
-pub(crate) use key;
+//pub(crate) use key;
