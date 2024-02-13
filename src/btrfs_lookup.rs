@@ -1,5 +1,6 @@
 use std::convert::identity;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::ops::{Deref, RangeBounds, Bound};
 
 use crate::btrfs_structs::{Leaf, Key, Item, InteriorNode, Node, ParseError, ParseBin, Value, Superblock, ItemType, ZERO_KEY};
@@ -9,18 +10,18 @@ use crate::addrmap::{node_at_log, AddressMap};
 /// and handles the tree traversal and the virtual address translation.
 pub struct Tree<'a> {
 	pub image: &'a [u8],
-	pub addr_map: Rc<AddressMap>,
+	pub addr_map: Arc<AddressMap>,
 	pub root_addr_log: u64,
 }
 
 impl<'a> Tree<'a> {
 	pub fn new<T: Into<u64>>(image: &'a [u8], tree_id: T) -> Result<Tree<'a>, ParseError> {
-		let addr_map = Rc::new(AddressMap::new(image)?);
+		let addr_map = Arc::new(AddressMap::new(image)?);
 		let superblock = Superblock::parse(&image[0x10000..])?;
 
 		let root_tree = Tree {
 			image,
-			addr_map: Rc::clone(&addr_map),
+			addr_map: Arc::clone(&addr_map),
 			root_addr_log: superblock.root
 		};
 		let tree_root_item = root_tree.find_key(Key::new(tree_id.into(), ItemType::Root, 0))?;
@@ -34,26 +35,26 @@ impl<'a> Tree<'a> {
 	}
 
 	pub fn root(image: &'a [u8]) -> Result<Tree<'a>, ParseError> {
-		let addr_map = Rc::new(AddressMap::new(image)?);
+		let addr_map = Arc::new(AddressMap::new(image)?);
 		let superblock = Superblock::parse(&image[0x10000..])?;
 
 		Ok(Tree { image, addr_map, root_addr_log: superblock.root })
 	}
 
 	pub fn chunk(image: &'a [u8]) -> Result<Tree<'a>, ParseError> {
-		let addr_map = Rc::new(AddressMap::new(image)?);
+		let addr_map = Arc::new(AddressMap::new(image)?);
 		let superblock = Superblock::parse(&image[0x10000..])?;
 
 		Ok(Tree { image, addr_map, root_addr_log: superblock.chunk_root })
 	}
 
 	/// Read a node given its logical address
-	pub fn get_node(&self, addr: u64) -> Result<Rc<Node>, ParseError> {
+	pub fn get_node(&self, addr: u64) -> Result<Arc<Node>, ParseError> {
 //		eprintln!("Reading node at {:x}", addr);
 
 		let node_data = node_at_log(self.image, self.addr_map.as_ref(), addr)?;
 		let node = Node::parse(node_data)?;
-		Ok(Rc::new(node))
+		Ok(Arc::new(node))
 	}
 }
 

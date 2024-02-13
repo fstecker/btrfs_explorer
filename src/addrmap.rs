@@ -1,4 +1,5 @@
 use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::btrfs_structs::{ParseBin, Key, ChunkItem, Value, Superblock, ParseError, NODE_SIZE};
 use crate::btrfs_lookup::Tree;
@@ -14,7 +15,7 @@ impl AddressMap {
 
 		let chunk_tree = Tree {
 			image: image,
-			addr_map: Rc::new(bootstrap_addr),
+			addr_map: Arc::new(bootstrap_addr),
 			root_addr_log: superblock.chunk_root,
 		};
 
