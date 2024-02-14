@@ -10,7 +10,8 @@ use memmap2::Mmap;
 use rouille::{Request, Response, router};
 use parsebtrfs::{
 	btrfs_structs::{TreeID, Value::Extent, Value::BlockGroup, ParseError, NODE_SIZE, ItemType, Item, RootItem, Value, Key, ExtentDataBody},
-	btrfs_lookup::Tree, key,
+	btrfs_lookup::Tree,
+	addrmap::AddressMap,
 };
 
 const COLORS: &[&str] = &["#e6194b", "#3cb44b", "#ffe119", "#4363d8", "#f58231", "#911eb4", "#46f0f0", "#f032e6", "#bcf60c", "#fabebe", "#008080", "#e6beff", "#9a6324", "#fffac8", "#800000", "#aaffc3", "#808000", "#ffd8b1", "#000075", "#808080", "#000000"];
@@ -245,6 +246,7 @@ fn http_main_boxes(image: &[u8], _req: &Request) -> Response {
 		};
 
 		// header
+		let addr_map: &AddressMap = extent_tree.reader.as_ref().addr_map();
 		result.push_str(
 			&format!(
 				"<h3 style=\"text-align: center;\">{:x} - {:x} ({}, {})</h3><p>Physical: {}</p>\n",
@@ -264,8 +266,8 @@ fn http_main_boxes(image: &[u8], _req: &Request) -> Response {
 					0x04 => "Metadata",
 					_ => "???",
 				},
-				match extent_tree.addr_map.as_ref().0.binary_search_by_key(&bg.key.key_id, |x|x.0) {
-					Ok(i) => format!("{:x?}", &extent_tree.addr_map.as_ref().0[i].2),
+				match addr_map.0.binary_search_by_key(&bg.key.key_id, |x|x.0) {
+					Ok(i) => format!("{:x?}", &addr_map.0[i].2),
 					_ => String::from(""),
 				}
 			)

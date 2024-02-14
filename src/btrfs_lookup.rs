@@ -1,27 +1,28 @@
 use std::convert::identity;
 use std::rc::Rc;
-use std::sync::Arc;
 use std::ops::{Deref, RangeBounds, Bound};
 
 use crate::btrfs_structs::{Leaf, Key, Item, InteriorNode, Node, ParseError, ParseBin, Value, Superblock, ItemType, ZERO_KEY};
-use crate::addrmap::{node_at_log, AddressMap};
+use crate::addrmap::{AddressMap, LogToPhys};
+use crate::nodereader::NodeReader;
 
 /// Represents a B-Tree inside a filesystem image. Can be used to look up keys,
 /// and handles the tree traversal and the virtual address translation.
 pub struct Tree<'a> {
 	pub image: &'a [u8],
-	pub addr_map: Arc<AddressMap>,
+	pub reader: Rc<NodeReader<'a>>,
 	pub root_addr_log: u64,
 }
 
 impl<'a> Tree<'a> {
 	pub fn new<T: Into<u64>>(image: &'a [u8], tree_id: T) -> Result<Tree<'a>, ParseError> {
-		let addr_map = Arc::new(AddressMap::new(image)?);
+//		let addr_map = Arc::new(AddressMap::new(image)?);
 		let superblock = Superblock::parse(&image[0x10000..])?;
+		let reader = Rc::new(NodeReader::new(image)?);
 
 		let root_tree = Tree {
 			image,
-			addr_map: Arc::clone(&addr_map),
+			reader: Rc::clone(&reader),
 			root_addr_log: superblock.root
 		};
 		let tree_root_item = root_tree.find_key(Key::new(tree_id.into(), ItemType::Root, 0))?;
@@ -31,30 +32,23 @@ impl<'a> Tree<'a> {
 			_ => return Err("root item invalid".into())
 		};
 
-		Ok(Tree { image, addr_map, root_addr_log })
+		Ok(Tree { image, reader: Rc::clone(&reader), root_addr_log })
 	}
 
 	pub fn root(image: &'a [u8]) -> Result<Tree<'a>, ParseError> {
-		let addr_map = Arc::new(AddressMap::new(image)?);
+		let reader = Rc::new(NodeReader::new(image)?);
+//		let addr_map = Arc::new(AddressMap::new(image)?);
 		let superblock = Superblock::parse(&image[0x10000..])?;
 
-		Ok(Tree { image, addr_map, root_addr_log: superblock.root })
+		Ok(Tree { image, reader, root_addr_log: superblock.root })
 	}
 
 	pub fn chunk(image: &'a [u8]) -> Result<Tree<'a>, ParseError> {
-		let addr_map = Arc::new(AddressMap::new(image)?);
+		let reader = Rc::new(NodeReader::new(image)?);
+//		let addr_map = Arc::new(AddressMap::new(image)?);
 		let superblock = Superblock::parse(&image[0x10000..])?;
 
-		Ok(Tree { image, addr_map, root_addr_log: superblock.chunk_root })
-	}
-
-	/// Read a node given its logical address
-	pub fn get_node(&self, addr: u64) -> Result<Arc<Node>, ParseError> {
-//		eprintln!("Reading node at {:x}", addr);
-
-		let node_data = node_at_log(self.image, self.addr_map.as_ref(), addr)?;
-		let node = Node::parse(node_data)?;
-		Ok(Arc::new(node))
+		Ok(Tree { image, reader, root_addr_log: superblock.chunk_root })
 	}
 }
 
@@ -98,7 +92,7 @@ impl Tree<'_> {
 	/// Recursively traverse a tree to find a key, given they key and logical address
 	/// of the tree root. Internal function, `Tree::find_key` is the public interface.
 	fn find_key_in_node(&self, addr: u64, key: Key) -> Result<Item, ParseError> {
-		let node = self.get_node(self.root_addr_log)?;
+		let node = self.reader.get_node(self.root_addr_log)?;
 
 		match node.deref() {
 			Node::Interior(interior_node) => {
@@ -183,7 +177,7 @@ impl<'a> Tree<'a> {
 /// Get the first item under the node at logical address `addr`.
 /// This function panics if there are no items
 fn get_first_item(tree: &Tree, addr: u64) -> Result<Item, ParseError> {
-	match tree.get_node(addr)?.deref() {
+	match tree.reader.get_node(addr)?.deref() {
 		Node::Interior(intnode) => {
 			get_first_item(tree, intnode.children[0].ptr)
 		},
@@ -196,7 +190,7 @@ fn get_first_item(tree: &Tree, addr: u64) -> Result<Item, ParseError> {
 /// Get the last item under the node at logical address `addr`.
 /// This function panics if there are no items
 fn get_last_item(tree: &Tree, addr: u64) -> Result<Item, ParseError> {
-	match tree.get_node(addr)?.deref() {
+	match tree.reader.get_node(addr)?.deref() {
 		Node::Interior(intnode) => {
 			get_last_item(tree, intnode.children.last().unwrap().ptr)
 		},
@@ -222,7 +216,7 @@ fn find_closest_key(tree: &Tree, key: Key, mode: FindKeyMode) -> Result<Option<I
 	let mut next: Option<u64> = None;
 
 	loop {
-		let node = tree.get_node(current)?;
+		let node = tree.reader.get_node(current)?;
 		match node.deref() {
 			Node::Interior(intnode) => {
 				match intnode.find_key_or_previous(key) {
