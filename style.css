@@ -26,6 +26,10 @@ table > tbody > tr.even {
     background: #eee;
 }
 
+table > tbody > tr.highlight {
+    background: #0cc;
+}
+
 table > tbody > tr.fold {
     display: none;
 }
@@ -50,3 +54,84 @@ table > tbody > tr.view.open td:first-child:before {
   color: #333;
 }
 */
+
+details {
+    padding: 5px;
+    background-color: #dde;
+    border-radius: 5px;
+    margin: 5px 0;
+    overflow: hidden;
+}
+
+a {
+    color: black;
+}
+
+details.highlight {
+    background-color: #abc;
+}
+
+details .details {
+    color: white;
+    background-color: #222;
+    padding: 10px;
+    margin-top: 5px;
+    border-radius: 5px;
+}
+
+details .itemvalue {
+    color: black;
+    padding: 3px;
+    margin: 1px 2px;
+    width: auto;
+    display: inline-block;
+}
+
+details .key {
+    color: white;
+    background-color: #999;
+    border-radius: 5px;
+    padding: 3px;
+    margin: 1px 2px;
+    display: inline-block;
+    font-family: monospace;
+    font-size: 12pt;
+}
+
+details .key a {
+    color: white;
+}
+
+span.key_id {
+    width: 160px;
+    text-align: right;
+}
+
+span.key_type {
+    width: 160px;
+}
+
+span.key_offset {
+    width: 160px;
+    text-align: right;
+}
+
+span.key_type.inode {
+    background-color: #c22;
+}
+
+span.key_type.ref {
+    background-color: #aa5;
+}
+
+span.key_type.extent {
+    background-color: #151;
+}
+
+span.key_type.dir {
+    background-color: #33c;
+}
+
+span.key_type.root {
+    background-color: #111;
+}

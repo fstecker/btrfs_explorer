@@ -53,6 +53,7 @@ pub enum ItemType {
 	UUIDSubvol = 0xfb,        // implemented
 	UUIDReceivedSubvol = 0xfc,
 	String = 0xfd,
+	InvalidMax = 0xff,
 }
 
 #[allow(unused)]
@@ -74,6 +75,7 @@ impl Key {
 }
 
 pub const ZERO_KEY: Key = Key {key_id: 0, key_type: ItemType::Invalid, key_offset: 0};
+pub const LAST_KEY: Key = Key {key_id: 0xffff_ffff_ffff_ffff, key_type: ItemType::InvalidMax, key_offset: 0xffff_ffff_ffff_ffff};
 
 #[allow(unused)]
 #[derive(Debug,Clone)]
@@ -545,7 +547,10 @@ impl From<u8> for ItemType {
 		let variants = ItemType::all_variants();
 		match variants.binary_search_by_key(&value, |x|u8::from(*x)) {
 			Ok(idx) => variants[idx],
-			Err(_) => ItemType::Invalid,
+			Err(_) => {
+				println!("Unknown item type: {}", value);
+				ItemType::Invalid
+			},
 		}
 	}
 }

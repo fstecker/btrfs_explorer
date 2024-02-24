@@ -2,8 +2,7 @@ use std::convert::identity;
 use std::rc::Rc;
 use std::ops::{Deref, RangeBounds, Bound};
 
-use crate::btrfs_structs::{Leaf, Key, Item, InteriorNode, Node, ParseError, ParseBin, Value, Superblock, ItemType, ZERO_KEY};
-use crate::addrmap::{AddressMap, LogToPhys};
+use crate::btrfs_structs::{Leaf, Key, Item, InteriorNode, Node, ParseError, ParseBin, Value, Superblock, ItemType, ZERO_KEY, LAST_KEY};
 use crate::nodereader::NodeReader;
 
 /// Represents a B-Tree inside a filesystem image. Can be used to look up keys,
@@ -16,7 +15,6 @@ pub struct Tree<'a> {
 
 impl<'a> Tree<'a> {
 	pub fn new<T: Into<u64>>(image: &'a [u8], tree_id: T) -> Result<Tree<'a>, ParseError> {
-//		let addr_map = Arc::new(AddressMap::new(image)?);
 		let superblock = Superblock::parse(&image[0x10000..])?;
 		let reader = Rc::new(NodeReader::new(image)?);
 
@@ -25,11 +23,17 @@ impl<'a> Tree<'a> {
 			reader: Rc::clone(&reader),
 			root_addr_log: superblock.root
 		};
-		let tree_root_item = root_tree.find_key(Key::new(tree_id.into(), ItemType::Root, 0))?;
 
-		let root_addr_log = match tree_root_item.value {
-			Value::Root(root) => root.bytenr,
-			_ => return Err("root item invalid".into())
+		//		let tree_root_item = root_tree.find_key(Key::new(tree_id.into(), ItemType::Root, 0))?;
+		let tree_id = tree_id.into();
+		let root_item_key = Key::new(tree_id, ItemType::Root, 0);
+		let tree_root_item = root_tree.range(root_item_key..)
+			.next()
+			.filter(|x| x.key.key_id == tree_id && x.key.key_type == ItemType::Root);
+
+		let root_addr_log = match tree_root_item {
+			Some(Item { key: _, value: Value::Root(root)}) => root.bytenr,
+			_ => return Err("root item not found or invalid".into())
 		};
 
 		Ok(Tree { image, reader: Rc::clone(&reader), root_addr_log })
@@ -37,7 +41,6 @@ impl<'a> Tree<'a> {
 
 	pub fn root(image: &'a [u8]) -> Result<Tree<'a>, ParseError> {
 		let reader = Rc::new(NodeReader::new(image)?);
-//		let addr_map = Arc::new(AddressMap::new(image)?);
 		let superblock = Superblock::parse(&image[0x10000..])?;
 
 		Ok(Tree { image, reader, root_addr_log: superblock.root })
@@ -45,7 +48,6 @@ impl<'a> Tree<'a> {
 
 	pub fn chunk(image: &'a [u8]) -> Result<Tree<'a>, ParseError> {
 		let reader = Rc::new(NodeReader::new(image)?);
-//		let addr_map = Arc::new(AddressMap::new(image)?);
 		let superblock = Superblock::parse(&image[0x10000..])?;
 
 		Ok(Tree { image, reader, root_addr_log: superblock.chunk_root })
@@ -78,12 +80,12 @@ impl InteriorNode {
 	/// branch which contains `key` if it exists. Returns `None` if all children are greater than
 	/// `key`, which guarantees that `key` is not among the descendants of `self`.
 	pub fn find_key_or_previous(&self, key: Key) -> Option<usize> {
-		self.children
-			.iter()
-			.take_while(|x|x.key <= key)
-			.enumerate()
-			.last()
-			.map(|x|x.0)
+		// if the key is not exactly matched, binary_search returns the next index, but we want the previous one
+		match self.children.binary_search_by_key(&key, |x|x.key) {
+			Ok(idx) => Some(idx),
+			Err(idx) if idx == 0 => None,
+			Err(idx) => Some(idx-1),
+		}
 	}
 }
 
@@ -92,7 +94,7 @@ impl Tree<'_> {
 	/// Recursively traverse a tree to find a key, given they key and logical address
 	/// of the tree root. Internal function, `Tree::find_key` is the public interface.
 	fn find_key_in_node(&self, addr: u64, key: Key) -> Result<Item, ParseError> {
-		let node = self.reader.get_node(self.root_addr_log)?;
+		let node = self.reader.get_node(addr)?;
 
 		match node.deref() {
 			Node::Interior(interior_node) => {
@@ -178,12 +180,8 @@ impl<'a> Tree<'a> {
 /// This function panics if there are no items
 fn get_first_item(tree: &Tree, addr: u64) -> Result<Item, ParseError> {
 	match tree.reader.get_node(addr)?.deref() {
-		Node::Interior(intnode) => {
-			get_first_item(tree, intnode.children[0].ptr)
-		},
-		Node::Leaf(leafnode) => {
-			Ok(leafnode.items[0].clone())
-		},
+		Node::Interior(intnode) => get_first_item(tree, intnode.children[0].ptr),
+		Node::Leaf(leafnode) => Ok(leafnode.items[0].clone()),
 	}
 }
 
@@ -191,12 +189,8 @@ fn get_first_item(tree: &Tree, addr: u64) -> Result<Item, ParseError> {
 /// This function panics if there are no items
 fn get_last_item(tree: &Tree, addr: u64) -> Result<Item, ParseError> {
 	match tree.reader.get_node(addr)?.deref() {
-		Node::Interior(intnode) => {
-			get_last_item(tree, intnode.children.last().unwrap().ptr)
-		},
-		Node::Leaf(leafnode) => {
-			Ok(leafnode.items.last().unwrap().clone())
-		},
+		Node::Interior(intnode) => get_last_item(tree, intnode.children.last().unwrap().ptr),
+		Node::Leaf(leafnode) => Ok(leafnode.items.last().unwrap().clone()),
 	}
 }
 
@@ -313,7 +307,7 @@ impl<'a, 'b> Iterator for RangeIter<'a, 'b> {
 			return None;
 		}
 
-		let (start_key, mode) : (Key, FindKeyMode) = match &self.start {
+		let (start_key, mode): (Key, FindKeyMode) = match &self.start {
 			&Bound::Included(x) => (x, FindKeyMode::GE),
 			&Bound::Excluded(x) => (x, FindKeyMode::GT),
 			&Bound::Unbounded => (ZERO_KEY, FindKeyMode::GE),
@@ -327,7 +321,7 @@ impl<'a, 'b> Iterator for RangeIter<'a, 'b> {
 			self.start = Bound::Excluded((self.forward_skip_fn)(item.key));
 		}
 
-		let end_filter = |item : &Item| {
+		let end_filter = |item: &Item| {
 			match &self.end {
 				&Bound::Included(x) => item.key <= x,
 				&Bound::Excluded(x) => item.key < x,
@@ -337,6 +331,39 @@ impl<'a, 'b> Iterator for RangeIter<'a, 'b> {
 
 		result
 			.filter(end_filter)
+			.map(|item|item.clone())
+	}
+}
+
+impl<'a, 'b> DoubleEndedIterator for RangeIter<'a, 'b> {
+	fn next_back(&mut self) -> Option<Item> {
+		if !range_valid(self.start.as_ref(), self.end.as_ref()) {
+			return None;
+		}
+
+		let (start_key, mode): (Key, FindKeyMode) = match &self.end {
+			&Bound::Included(x) => (x, FindKeyMode::LE),
+			&Bound::Excluded(x) => (x, FindKeyMode::LT),
+			&Bound::Unbounded => (LAST_KEY, FindKeyMode::LE),
+		};
+
+		let result = find_closest_key(self.tree, start_key, mode)
+			.expect("file system should be consistent (or this is a bug)");
+
+		if let Some(item) = &result {
+			self.end = Bound::Excluded((self.backward_skip_fn)(item.key));
+		}
+
+		let start_filter = |item: &Item| {
+			match &self.start {
+				&Bound::Included(x) => item.key >= x,
+				&Bound::Excluded(x) => item.key > x,
+				&Bound::Unbounded => true,
+			}
+		};
+
+		result
+			.filter(start_filter)
 			.map(|item|item.clone())
 	}
 }
