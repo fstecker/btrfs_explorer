@@ -272,31 +272,3 @@ fn http_main_boxes(image: &[u8], _req: &Request) -> Response {
 
 	Response::html(result)
 }
-
-/*
-fn html_item_row(item: &Item, index: usize, tree_id: u64, highlight: bool, extend: bool) -> String {
-	let value_string = item_value_string(tree_id, item.key, &item.value);
-	let raw_string = format!("{:#?}", item);
-	let even = if index % 2 == 0 { "even" } else { "odd" };
-	let id_desc = row_id_desc(item.key, tree_id);
-	format!("<tr class = \"{even}\"><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>\n<tr class=\"{even}\"><td colspan=4>{}</td></tr>\n",
-			id_desc.0, id_desc.1, id_desc.2, &value_string, &raw_string)
-}
-
-fn html_item_row_highlighted(key: Key, value: String, _index: usize, tree_id: u64) -> String {
-	let id_desc = row_id_desc(key, tree_id);
-	format!("<tr class = \"highlight\"><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>\n",
-			id_desc.0, id_desc.1, id_desc.2, value)
-}
-
-fn row_id_desc(key: Key, tree_id: u64) -> (String, String, String) {
-	let x = format!("{:X}", key.key_id);
-	let y = format!("{:?}", key.key_type);
-	let z = if key.key_type == ItemType::RootRef || key.key_type == ItemType::Ref {
-		format!("<a href=\"/tree/{}/{:X}\">{:X}</a>", tree_id, key.key_offset, key.key_offset)
-	} else {
-		format!("{:X}", key.key_offset)
-	};
-	(x,y,z)
-}
-*/

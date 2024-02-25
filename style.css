@@ -55,7 +55,20 @@ table > tbody > tr.view.open td:first-child:before {
 }
 */
 
-details {
+div.nav {
+    padding: 5px;
+    background-color: #dde;
+    border-radius: 5px;
+    margin: 5px 0;
+    overflow: hidden;
+    text-align: center;
+}
+
+a.nav {
+    text-decoration: none;
+}
+
+details.item {
     padding: 5px;
     background-color: #dde;
     border-radius: 5px;
@@ -103,16 +116,16 @@ details .key a {
 }
 
 span.key_id {
-    width: 160px;
+    min-width: 160px;
     text-align: right;
 }
 
 span.key_type {
-    width: 160px;
+    min-width: 160px;
 }
 
 span.key_offset {
-    width: 160px;
+    min-width: 160px;
     text-align: right;
 }
 
@@ -134,4 +147,23 @@ span.key_type.dir {
 
 span.key_type.root {
     background-color: #111;
+}
+
+.details table {
+    border-collapse: collapse;
+    margin-bottom: 10px;
+}
+
+.details td {
+    border: 1px solid white;
+}
+
+.details td:first-child {
+    border: 1px solid white;
+    width: 160px;
+}
+
+.details p {
+    padding: 0;
+    margin: 5px 0;
 }
