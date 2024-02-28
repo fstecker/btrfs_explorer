@@ -29,6 +29,8 @@ impl<'a> NodeReader<'a> {
 			return Ok(Arc::clone(node))
 		}
 
+		println!("Reading node at {:X}", addr);
+
 		let node_data = self.addr_map.node_at_log(self.image, addr)?;
 		let node = Arc::new(Node::parse(node_data)?);
 

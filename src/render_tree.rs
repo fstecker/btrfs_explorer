@@ -156,8 +156,23 @@ fn item_value_string(tree_id: u64, item: &Item) -> Markup {
 				}
 			}
 		},
-		Value::Inode(_) =>
-			html! { "" },
+		Value::Inode(inode_item) => {
+			let file_type = match inode_item.mode / (1<<12) {
+				4 => "directory",
+				2 => "character device",
+				6 => "block device",
+				8 => "regular file",
+				1 => "FIFO",
+				10 => "symbolic link",
+				12 => "socket",
+				_ => "unknown file type",
+			};
+			format_escape!("{}, mode {}{}{}{}", file_type,
+						   (inode_item.mode / (1<<9)) % 8,
+						   (inode_item.mode / (1<<6)) % 8,
+						   (inode_item.mode / (1<<3)) % 8,
+						   (inode_item.mode / (1<<0)) % 8)
+		},
 		Value::ExtentData(extent_data_item) =>
 			match &extent_data_item.data {
 				ExtentDataBody::Inline(data) =>
@@ -166,6 +181,8 @@ fn item_value_string(tree_id: u64, item: &Item) -> Markup {
 					PreEscaped(format!("external, length {}", size_name(ext_extent.num_bytes))),
 			},
 		Value::Ref(ref_item) =>
+			html! { (format!("{:?}", &ref_item.name)) },
+		Value::RootRef(ref_item) =>
 			html! { (format!("{:?}", &ref_item.name)) },
 		Value::Extent(extent_item) =>
 			PreEscaped(format!("flags: {}, block_refs: {:?}", extent_item.flags, extent_item.block_refs)),
@@ -180,7 +197,7 @@ fn item_value_string(tree_id: u64, item: &Item) -> Markup {
 		Value::Dev(dev_item) =>
 			PreEscaped(format!("total_bytes: {}", size_name(dev_item.total_bytes))),
 		Value::Chunk(chunk_item) =>
-			PreEscaped(format!("size: {}", chunk_item.size)),
+			PreEscaped(format!("size: {}", size_name(chunk_item.size))),
 		_ => {
 //			println!("{:?} {:?}", item.key, item.valu);
 			PreEscaped(String::new())
@@ -258,6 +275,13 @@ fn item_details_string(tree_id: u64, item: &Item) -> Markup {
 				tr { td { "otime" } td { (root_item.otime.sec) } }
 				tr { td { "stime" } td { (root_item.stime.sec) } }
 				tr { td { "rtime" } td { (root_item.rtime.sec) } }
+			}}}
+		},
+		Value::RootRef(root_ref_item) => {
+			html! { table { tbody {
+				tr { td { "name" } td { (format!("{:?}", root_ref_item.name)) } }
+				tr { td { "directory" } td { (root_ref_item.directory) } }
+				tr { td { "index" } td { (root_ref_item.index) } }
 			}}}
 		},
 		_ => {

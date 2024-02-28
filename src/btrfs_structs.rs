@@ -1,5 +1,5 @@
-use binparse_derive::AllVariants;
-use binparse_derive::ParseBin;
+use btrfs_parse_derive::AllVariants;
+use btrfs_parse_derive::ParseBin;
 use std::fmt;
 use std::error;
 use std::ffi::CString;
@@ -94,6 +94,7 @@ pub enum Value {
 	DevExtent(DevExtentItem),
 	ExtentData(ExtentDataItem),
 	Ref(RefItem),
+	RootRef(RootRefItem),
 	Unknown(Vec<u8>),
 }
 
@@ -410,6 +411,15 @@ pub struct RefItem {
 }
 
 #[allow(unused)]
+#[derive(Debug,Clone,ParseBin)]
+pub struct RootRefItem {
+	pub directory: u64,
+	pub index: u64,
+	pub name_len: u16,
+	pub name: CString,
+}
+
+#[allow(unused)]
 #[repr(u64)]
 #[derive(Clone,Copy,Debug)]
 pub enum TreeID {
@@ -530,7 +540,7 @@ impl ParseBin for CString {
 	fn parse_len(bytes: &[u8]) -> Result<(Self, usize), ParseError> {
 		let mut chars = Vec::from(bytes);
 		chars.push(0);
-		Ok((CString::from_vec_with_nul(chars).unwrap(), bytes.len()))
+		Ok((CString::from_vec_with_nul(chars).unwrap_or(CString::new("<invalid string>").unwrap()), bytes.len()))
 	}
 }
 
@@ -563,6 +573,7 @@ impl ParseBin for ItemType {
 
 impl ParseBin for Node {
 	fn parse_len(bytes: &[u8]) -> Result<(Node, usize), ParseError> {
+
 		if bytes.len() < 0x65 {
 			return err!("Not enough data to parse node header");
 		}
@@ -625,8 +636,13 @@ impl ParseBin for Node {
 						Value::DevExtent(DevExtentItem::parse(data_slice)?),
 					ItemType::ExtentData =>
 						Value::ExtentData(ExtentDataItem::parse(data_slice)?),
-					ItemType::Ref =>
-						Value::Ref(RefItem::parse(data_slice)?),
+					ItemType::Ref => {
+						Value::Ref(RefItem::parse(data_slice)?)
+					}
+					ItemType::RootRef =>
+						Value::RootRef(RootRefItem::parse(data_slice)?),
+					ItemType::RootBackRef =>
+						Value::RootRef(RootRefItem::parse(data_slice)?),
 					_ =>
 						Value::Unknown(Vec::from(data_slice)),
 				};
