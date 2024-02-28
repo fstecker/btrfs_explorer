@@ -10,9 +10,6 @@ table td {
     padding: 0.1em 0.2em;
 }
 
-table tr:nth-child(even) {
-}
-
 table th {
     text-align: left;
     border-bottom: 1px solid #ccc;
@@ -42,23 +39,10 @@ table > tbody > tr.fold.open {
     display: table-row;
 }
 
-/*
-table > tbody > tr.view td:first-child:before {
-    color: #999;
-    content: "x";
-    transition: all 0.3s ease;
-}
-
-table > tbody > tr.view.open td:first-child:before {
-  transform: rotate(-180deg);
-  color: #333;
-}
-*/
-
 div.nav {
     padding: 5px;
     background-color: #dde;
-    border-radius: 5px;
+    border-radius: 4px;
     margin: 5px 0;
     overflow: hidden;
     text-align: center;
@@ -69,10 +53,10 @@ a.nav {
 }
 
 details.item {
-    padding: 5px;
+    padding: 3px;
     background-color: #dde;
-    border-radius: 5px;
-    margin: 5px 0;
+    border-radius: 4px;
+    margin: 3px 0;
     overflow: hidden;
 }
 
@@ -81,15 +65,15 @@ a {
 }
 
 details.highlight {
-    background-color: #abc;
+    background-color: #bbc;
 }
 
 details .details {
-    color: white;
-    background-color: #222;
+    color: black;
+//    background-color: #222;
     padding: 10px;
     margin-top: 5px;
-    border-radius: 5px;
+    border-radius: 4px;
 }
 
 details .itemvalue {
@@ -103,7 +87,7 @@ details .itemvalue {
 details .key {
     color: white;
     background-color: #999;
-    border-radius: 5px;
+    border-radius: 4px;
     padding: 3px;
     margin: 1px 2px;
     display: inline-block;
@@ -155,11 +139,11 @@ span.key_type.root {
 }
 
 .details td {
-    border: 1px solid white;
+    border: 1px solid black;
 }
 
 .details td:first-child {
-    border: 1px solid white;
+    border: 1px solid black;
     width: 160px;
 }
 

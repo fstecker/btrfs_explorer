@@ -3,7 +3,7 @@ use std::{
 };
 use memmap2::{Mmap, MmapOptions};
 use rouille::{Request, Response, router};
-use parsebtrfs::{
+use btrfs_explorer::{
 	btrfs_structs::{TreeID, Value::Extent, Value::BlockGroup, NODE_SIZE, ItemType},
 	btrfs_lookup::Tree,
 	addrmap::AddressMap,
@@ -41,15 +41,15 @@ fn main() -> Result<(), MainError> {
 			(GET) ["/"] =>
 				http_main_boxes(&image, request),
 			(GET) ["/root"] =>
-				parsebtrfs::http_tree::http_root(&image, None, request),
+				btrfs_explorer::http_tree::http_root(&image, None, request),
 			(GET) ["/tree/{tree}", tree: String] =>
-				parsebtrfs::http_tree::http_tree(&image, &tree, None, request.get_param("key").as_deref(), request).unwrap(),
+				btrfs_explorer::http_tree::http_tree(&image, &tree, None, request.get_param("key").as_deref(), request).unwrap(),
 			(GET) ["/tree/{tree}/{key}", tree: String, key: String] =>
-				parsebtrfs::http_tree::http_tree(&image, &tree, None, Some(&key), request).unwrap(),
+				btrfs_explorer::http_tree::http_tree(&image, &tree, None, Some(&key), request).unwrap(),
 			(GET) ["/tree/{tree}?key={key}", tree: String, key: String] =>
-				parsebtrfs::http_tree::http_tree(&image, &tree, None, Some(&key), request).unwrap(),
+				btrfs_explorer::http_tree::http_tree(&image, &tree, None, Some(&key), request).unwrap(),
 			(GET) ["/tree/{tree}/{method}/{key}", tree: String, method: String, key: String] =>
-				parsebtrfs::http_tree::http_tree(&image, &tree, Some(&method), Some(&key), request).unwrap(),
+				btrfs_explorer::http_tree::http_tree(&image, &tree, Some(&method), Some(&key), request).unwrap(),
 			(GET) ["/favicon.ico"] => Response::empty_404(),
 			(GET) ["/style.css"] => Response::from_file("text/css", File::open("style.css").unwrap()),
 			(GET) ["/htmx.min.js"] => Response::from_file("text/css", File::open("htmx.min.js").unwrap()),
