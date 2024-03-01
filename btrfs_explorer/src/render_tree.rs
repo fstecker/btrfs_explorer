@@ -1,5 +1,5 @@
 use crate::btrfs_structs::{Item, Key, ItemType, Value, ExtentDataBody};
-use crate::render_common::{DebugRender, Hex, size_name};
+use crate::render_common::{Hex, size_name};
 use maud::{Markup, html, DOCTYPE, PreEscaped};
 
 #[derive(Debug)]
@@ -205,7 +205,7 @@ fn item_value_string(tree_id: u64, item: &Item) -> Markup {
 	}
 }
 
-fn item_details_string(tree_id: u64, item: &Item) -> Markup {
+fn item_details_string(_tree_id: u64, item: &Item) -> Markup {
 	match &item.value {
 		Value::Inode(inode_item) => {
 			html! { table { tbody {
@@ -222,7 +222,7 @@ fn item_details_string(tree_id: u64, item: &Item) -> Markup {
 		},
 		Value::ExtentData(extent_item) => {
 			match &extent_item.data {
-				ExtentDataBody::Inline(data) => {
+				ExtentDataBody::Inline(_data) => {
 					html! {} // we really want data as string / hex
 				},
 				ExtentDataBody::External(ext_extent) => {
@@ -255,7 +255,6 @@ fn item_details_string(tree_id: u64, item: &Item) -> Markup {
 			}}}
 		},
 		Value::Root(root_item) => {
-			let inode = &root_item.inode;
 			html! { table { tbody {
 				tr { td { "root dir id" } td { (format!("{:X}", root_item.root_dirid)) } }
 				tr { td { "logical address" } td { (format!("{:X}", root_item.bytenr)) } }

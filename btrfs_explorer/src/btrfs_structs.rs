@@ -12,11 +12,11 @@ pub const NODE_SIZE: usize = 0x4000;
 #[derive(Debug,Clone,Copy,AllVariants,PartialEq,Eq,PartialOrd,Ord)]
 #[repr(u8)]
 pub enum ItemType {
-	Invalid = 0x00,           // invalid
+	Invalid = 0x00,           // invalid, but seems to exist?
 	Inode = 0x01,             // implemented
 	Ref = 0x0c,               // implemented
 	ExtRef = 0x0d,
-	XAttr = 0x18,
+	XAttr = 0x18,             // TODO
 	VerityDesc = 0x24,
 	VerityMerkle = 0x25,
 	Orphan = 0x30,
@@ -25,12 +25,12 @@ pub enum ItemType {
 	Dir = 0x54,               // implemented (better with len feature; allow multiple?)
 	DirIndex = 0x60,          // implemented
 	ExtentData = 0x6c,        // implemented
-	ExtentCsum = 0x80,
+	ExtentCsum = 0x80,        // TODO
 	Root = 0x84,              // implemented
-	RootBackRef = 0x90,
-	RootRef = 0x9c,
-	Extent = 0xa8,            // implemented (with only one version of extra data)
-	Metadata = 0xa9,          // implemented (with only one version of extra data)
+	RootBackRef = 0x90,       // implemented
+	RootRef = 0x9c,           // implemented
+	Extent = 0xa8,            // implemented (with only one version of extra data!!)
+	Metadata = 0xa9,          // implemented (with only one version of extra data!!)
 	TreeBlockRef = 0xb0,
 	ExtentDataRef = 0xb2,
 	ExtentRefV0 = 0xb4,
@@ -53,7 +53,7 @@ pub enum ItemType {
 	UUIDSubvol = 0xfb,        // implemented
 	UUIDReceivedSubvol = 0xfc,
 	String = 0xfd,
-	InvalidMax = 0xff,
+	InvalidMax = 0xff,        // invalid
 }
 
 #[allow(unused)]
@@ -309,6 +309,8 @@ pub struct RootItem {
 	pub otime: Time,
 	pub stime: Time,
 	pub rtime: Time,
+
+	data: Vec<u8>,
 }
 
 #[allow(unused)]
@@ -320,7 +322,7 @@ pub struct DirItem {
 	pub name_len: u16,
 	pub dir_type: u8,
 
-//	#[len = "name_len"]
+	#[len = "name_len"]
 	pub name: CString,
 }
 
@@ -406,7 +408,7 @@ pub struct RefItem {
 	pub index: u64,
 	pub name_len: u16,
 
-	//	#[len = "name_len"]
+	#[len = "name_len"]
 	pub name: CString,
 }
 
@@ -416,6 +418,8 @@ pub struct RootRefItem {
 	pub directory: u64,
 	pub index: u64,
 	pub name_len: u16,
+
+	#[len = "name_len"]
 	pub name: CString,
 }
 
@@ -571,6 +575,14 @@ impl ParseBin for ItemType {
 	}
 }
 
+fn parse_check_size<T: ParseBin>(bytes: &[u8]) -> Result<T, ParseError> {
+	let (result, real_len) = T::parse_len(bytes)?;
+	if real_len != bytes.len() {
+		eprintln!("{} parsing incomplete! Parsed {} of {} bytes", std::any::type_name::<T>(), real_len, bytes.len());
+	}
+	Ok(result)
+}
+
 impl ParseBin for Node {
 	fn parse_len(bytes: &[u8]) -> Result<(Node, usize), ParseError> {
 
@@ -604,45 +616,45 @@ impl ParseBin for Node {
 
 				let value = match key.key_type {
 					ItemType::BlockGroup =>
-						Value::BlockGroup(BlockGroupItem::parse(data_slice)?),
+						Value::BlockGroup(parse_check_size(data_slice)?),
 					ItemType::Metadata => {
-						let item = ExtentItem::parse(data_slice)?;
+						let item: ExtentItem = parse_check_size(data_slice)?;
 						if item.flags != 2 || item.refs > 1 {
 							println!("Metadata item with refs = {}, flags = {}, data = {:x?}", item.refs, item.flags, &data_slice[0x18..]);
 						}
 						Value::Extent(item)
 					},
 					ItemType::Extent =>
-						Value::Extent(ExtentItem::parse(data_slice)?),
+						Value::Extent(parse_check_size(data_slice)?),
 					ItemType::Inode =>
-						Value::Inode(InodeItem::parse(data_slice)?),
+						Value::Inode(parse_check_size(data_slice)?),
 					ItemType::Root =>
-						Value::Root(RootItem::parse(data_slice)?),
+						Value::Root(parse_check_size(data_slice)?),
 					ItemType::Dir =>
-						Value::Dir(DirItem::parse(data_slice)?),
+						Value::Dir(parse_check_size(data_slice)?),
 					ItemType::DirIndex =>
-						Value::DirIndex(DirItem::parse(data_slice)?),
+						Value::DirIndex(parse_check_size(data_slice)?),
 					ItemType::Chunk =>
-						Value::Chunk(ChunkItem::parse(data_slice)?),
+						Value::Chunk(parse_check_size(data_slice)?),
 					ItemType::FreeSpaceInfo =>
-						Value::FreeSpaceInfo(FreeSpaceInfoItem::parse(data_slice)?),
+						Value::FreeSpaceInfo(parse_check_size(data_slice)?),
 					ItemType::FreeSpaceExtent =>
 						Value::FreeSpaceExtent,
 					ItemType::UUIDSubvol =>
-						Value::UUIDSubvol(UUIDSubvolItem::parse(data_slice)?),
+						Value::UUIDSubvol(parse_check_size(data_slice)?),
 					ItemType::Dev =>
-						Value::Dev(DevItem::parse(data_slice)?),
+						Value::Dev(parse_check_size(data_slice)?),
 					ItemType::DevExtent =>
-						Value::DevExtent(DevExtentItem::parse(data_slice)?),
+						Value::DevExtent(parse_check_size(data_slice)?),
 					ItemType::ExtentData =>
-						Value::ExtentData(ExtentDataItem::parse(data_slice)?),
+						Value::ExtentData(parse_check_size(data_slice)?),
 					ItemType::Ref => {
-						Value::Ref(RefItem::parse(data_slice)?)
+						Value::Ref(parse_check_size(data_slice)?)
 					}
 					ItemType::RootRef =>
-						Value::RootRef(RootRefItem::parse(data_slice)?),
+						Value::RootRef(parse_check_size(data_slice)?),
 					ItemType::RootBackRef =>
-						Value::RootRef(RootRefItem::parse(data_slice)?),
+						Value::RootRef(parse_check_size(data_slice)?),
 					_ =>
 						Value::Unknown(Vec::from(data_slice)),
 				};
