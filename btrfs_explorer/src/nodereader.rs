@@ -2,6 +2,7 @@ use std::{
 	collections::HashMap,
 	sync::Arc,
 	cell::RefCell,
+	time::Instant,
 };
 
 use crate::btrfs_structs::{Node, ParseError, ParseBin};
@@ -29,14 +30,23 @@ impl<'a> NodeReader<'a> {
 			return Ok(Arc::clone(node))
 		}
 
-		println!("Reading node at {:X}", addr);
+		let start_time = Instant::now();
 
 		let node_data = self.addr_map.node_at_log(self.image, addr)?;
 		let node = Arc::new(Node::parse(node_data)?);
 
 		self.cache.borrow_mut().insert(addr, Arc::clone(&node));
 
+		let t = Instant::now().duration_since(start_time);
+
+		println!("Read node {:X} in {:?}", addr, t);
+
 		Ok(node)
+	}
+
+	pub fn get_raw_data(&self, addr: u64, start: u32, end: u32) -> Result<&'a [u8], ParseError> {
+		let node_data = self.addr_map.node_at_log(self.image, addr)?;
+		Ok(&node_data[start as usize .. end as usize])
 	}
 
 	pub fn addr_map(&self) -> &AddressMap {

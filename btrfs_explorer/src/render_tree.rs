@@ -1,13 +1,14 @@
 use crate::btrfs_structs::{Item, Key, ItemType, Value, ExtentDataBody};
 use crate::render_common::{Hex, size_name};
 use maud::{Markup, html, DOCTYPE, PreEscaped};
+use std::ffi::CStr;
 
 #[derive(Debug)]
 pub struct TableResult<'a> {
 	pub tree_id: u64,
 	pub tree_desc: Option<String>,
 	pub key_id: Option<u64>,
-	pub items: Vec<(&'a Item, &'a [u8])>,
+	pub items: Vec<(&'a Item, u64, &'a [u8])>,  // item, node addr, data
 	pub first_key: Key,
 	pub last_key: Key,
 }
@@ -42,12 +43,13 @@ pub fn render_table(table: TableResult) -> Markup {
 
 	let mut rows: Vec<Markup> = Vec::new();
 
-	for &(it, _it_data) in table.items.iter() {
+	for &(it, node_addr, it_data) in table.items.iter() {
 		let highlighted = if table.key_id.filter(|x|*x == it.key.key_id).is_some() { "highlight" } else { "" };
 		let value_string = item_value_string(table.tree_id, it);
 		let details_string = item_details_string(table.tree_id, it);
 		let raw_string = format!("{:#?}", &it.value);
 		let id_desc = row_id_desc(it.key, table.tree_id);
+		let hex_data: String = it_data.iter().map(|x|format!("{:02X} ", x)).collect();
 
 		rows.push(html! {
 			details.item.(highlighted) {
@@ -64,6 +66,9 @@ pub fn render_table(table: TableResult) -> Markup {
 					span.itemvalue.(key_type_class(it.key)) {
 						(&value_string)
 					}
+					span.nodeaddr {
+						(Hex(node_addr))
+					}
 				}
 
 				div.details {
@@ -75,6 +80,15 @@ pub fn render_table(table: TableResult) -> Markup {
 						}
 						pre {
 							(&raw_string)
+						}
+					}
+
+					details {
+						summary {
+							"show hex data"
+						}
+						pre {
+							(&hex_data)
 						}
 					}
 				}
@@ -151,8 +165,15 @@ fn item_value_string(tree_id: u64, item: &Item) -> Markup {
 			html! {
 				(name)
 				" @ "
-				a href=(format!("/tree/{tree_id}/{id:x}")) {
-					(Hex(id))
+				@if dir_item.location.key_type == ItemType::Root {
+					a href=(format!("/tree/{id}")) {
+						"subvolume "
+						(Hex(id))
+					}
+				} @else {
+					a href=(format!("/tree/{tree_id}/{id:x}")) {
+						(Hex(id))
+					}
 				}
 			}
 		},
@@ -180,12 +201,17 @@ fn item_value_string(tree_id: u64, item: &Item) -> Markup {
 				ExtentDataBody::External(ext_extent) =>
 					PreEscaped(format!("external, length {}", size_name(ext_extent.num_bytes))),
 			},
-		Value::Ref(ref_item) =>
-			html! { (format!("{:?}", &ref_item.name)) },
-		Value::RootRef(ref_item) =>
-			html! { (format!("{:?}", &ref_item.name)) },
+		Value::Ref(ref_item) => {
+			let names: Vec<&CStr> = ref_item.iter().map(|x|x.name.as_ref()).collect();
+			html! { (format!("{:?}", &names)) }
+
+		},
+		Value::RootRef(ref_item) => {
+			let names: Vec<&CStr> = ref_item.iter().map(|x|x.name.as_ref()).collect();
+			html! { (format!("{:?}", &names)) }
+		},
 		Value::Extent(extent_item) =>
-			PreEscaped(format!("flags: {}, block_refs: {:?}", extent_item.flags, extent_item.block_refs)),
+			PreEscaped(format!("flags: {}, block_refs: {:X?}", extent_item.flags, extent_item.block_refs)),
 		Value::BlockGroup(blockgroup_item) =>
 			PreEscaped(format!("{} used", size_name(blockgroup_item.used))),
 		Value::DevExtent(dev_extent_item) =>
@@ -245,13 +271,14 @@ fn item_details_string(_tree_id: u64, item: &Item) -> Markup {
 		},
 		Value::Ref(ref_item) => {
 			html! { table { tbody {
-				tr { td { "name" } td { (format!("{:?}", ref_item.name)) } }
-				tr { td { "index" } td { (ref_item.index) } }
+				tr { td { "name" } td { (format!("{:?}", ref_item[0].name)) } }
+				tr { td { "index" } td { (ref_item[0].index) } }
 			}}}
 		},
 		Value::Dir(dir_item) | Value::DirIndex(dir_item) => {
 			html! { table { tbody {
 				tr { td { "name" } td { (format!("{:?}", dir_item.name)) } }
+				tr { td { "target key" } td { (format!("{:X} {:?} {:X}", dir_item.location.key_id, dir_item.location.key_type, dir_item.location.key_offset)) } }
 			}}}
 		},
 		Value::Root(root_item) => {
@@ -278,9 +305,9 @@ fn item_details_string(_tree_id: u64, item: &Item) -> Markup {
 		},
 		Value::RootRef(root_ref_item) => {
 			html! { table { tbody {
-				tr { td { "name" } td { (format!("{:?}", root_ref_item.name)) } }
-				tr { td { "directory" } td { (root_ref_item.directory) } }
-				tr { td { "index" } td { (root_ref_item.index) } }
+				tr { td { "name" } td { (format!("{:?}", root_ref_item[0].name)) } }
+				tr { td { "directory" } td { (root_ref_item[0].directory) } }
+				tr { td { "index" } td { (root_ref_item[0].index) } }
 			}}}
 		},
 		_ => {

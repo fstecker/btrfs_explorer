@@ -2,7 +2,7 @@ use std::convert::identity;
 use std::rc::Rc;
 use std::ops::{Deref, RangeBounds, Bound};
 
-use crate::btrfs_structs::{Leaf, Key, Item, InteriorNode, Node, ParseError, ParseBin, Value, Superblock, ItemType, ZERO_KEY, LAST_KEY};
+use crate::btrfs_structs::{DirItem, InteriorNode, Item, ItemType, Key, Leaf, Node, ParseBin, ParseError, Superblock, Value, LAST_KEY, ZERO_KEY};
 use crate::nodereader::NodeReader;
 
 /// Represents a B-Tree inside a filesystem image. Can be used to look up keys,
@@ -32,7 +32,7 @@ impl<'a> Tree<'a> {
 			.filter(|x| x.key.key_id == tree_id && x.key.key_type == ItemType::Root);
 
 		let root_addr_log = match tree_root_item {
-			Some(Item { key: _, value: Value::Root(root)}) => root.bytenr,
+			Some(Item { key: _, range: _, value: Value::Root(root)}) => root.bytenr,
 			_ => return Err("root item not found or invalid".into())
 		};
 
@@ -119,7 +119,7 @@ impl Tree<'_> {
 
 /***** iterator *****/
 
-pub struct RangeIter<'a, 'b> {
+pub struct RangeIterWithAddr<'a, 'b> {
 	tree: &'b Tree<'a>,
 
 	start: Bound<Key>,
@@ -127,6 +127,8 @@ pub struct RangeIter<'a, 'b> {
 	forward_skip_fn: Box<dyn Fn(Key) -> Key>,
 	backward_skip_fn: Box<dyn Fn(Key) -> Key>,
 }
+
+pub struct RangeIter<'a, 'b> (RangeIterWithAddr<'a, 'b>);
 
 impl<'a> Tree<'a> {
 	/// Given a tree, a range of indices, and two "skip functions", produces a double
@@ -144,31 +146,34 @@ impl<'a> Tree<'a> {
 		R: RangeBounds<Key>,
 		F1: Fn(Key) -> Key + 'static,
 		F2: Fn(Key) -> Key + 'static {
-		RangeIter {
+		RangeIter(RangeIterWithAddr {
 			tree: self,
 			start: range.start_bound().cloned(),
 			end: range.end_bound().cloned(),
 			forward_skip_fn: Box::new(forward_skip_fn),
 			backward_skip_fn: Box::new(backward_skip_fn),
-		}
+		})
 	}
-
-	pub fn range<'b, R: RangeBounds<Key>>(&'b self, range: R) -> RangeIter<'a, 'b> {
-		RangeIter {
-			tree: self,
-			start: range.start_bound().cloned(),
-			end: range.end_bound().cloned(),
-			forward_skip_fn: Box::new(identity),
-			backward_skip_fn: Box::new(identity),
-		}
-	}
-
 
 	pub fn iter<'b>(&'b self) -> RangeIter<'a, 'b> {
-		RangeIter {
+		RangeIter(RangeIterWithAddr {
 			tree: self,
 			start: Bound::Unbounded,
 			end: Bound::Unbounded,
+			forward_skip_fn: Box::new(identity),
+			backward_skip_fn: Box::new(identity),
+		})
+	}
+
+	pub fn range<'b, R: RangeBounds<Key>>(&'b self, range: R) -> RangeIter<'a, 'b> {
+		RangeIter(self.range_with_node_addr(range))
+	}
+
+	pub fn range_with_node_addr<'b, R: RangeBounds<Key>>(&'b self, range: R) -> RangeIterWithAddr<'a, 'b> {
+		RangeIterWithAddr {
+			tree: self,
+			start: range.start_bound().cloned(),
+			end: range.end_bound().cloned(),
 			forward_skip_fn: Box::new(identity),
 			backward_skip_fn: Box::new(identity),
 		}
@@ -178,19 +183,19 @@ impl<'a> Tree<'a> {
 
 /// Get the first item under the node at logical address `addr`.
 /// This function panics if there are no items
-fn get_first_item(tree: &Tree, addr: u64) -> Result<Item, ParseError> {
+fn get_first_item(tree: &Tree, addr: u64) -> Result<(Item, u64), ParseError> {
 	match tree.reader.get_node(addr)?.deref() {
 		Node::Interior(intnode) => get_first_item(tree, intnode.children[0].ptr),
-		Node::Leaf(leafnode) => Ok(leafnode.items[0].clone()),
+		Node::Leaf(leafnode) => Ok((leafnode.items[0].clone(), addr)),
 	}
 }
 
 /// Get the last item under the node at logical address `addr`.
 /// This function panics if there are no items
-fn get_last_item(tree: &Tree, addr: u64) -> Result<Item, ParseError> {
+fn get_last_item(tree: &Tree, addr: u64) -> Result<(Item, u64), ParseError> {
 	match tree.reader.get_node(addr)?.deref() {
 		Node::Interior(intnode) => get_last_item(tree, intnode.children.last().unwrap().ptr),
-		Node::Leaf(leafnode) => Ok(leafnode.items.last().unwrap().clone()),
+		Node::Leaf(leafnode) => Ok((leafnode.items.last().unwrap().clone(), addr)),
 	}
 }
 
@@ -201,7 +206,7 @@ enum FindKeyMode {LT, GT, GE, LE}
 /// the "closest" match. The exact meaning of "closest" is given by the `mode` argument:
 /// If `mode` is `LT`/`GT`/`GE`/`LE`, return the item with the greatest / least / greatest / least
 /// key less than / greater than / greater or equal to / less or equal to `key`.
-fn find_closest_key(tree: &Tree, key: Key, mode: FindKeyMode) -> Result<Option<Item>, ParseError> {
+fn find_closest_key(tree: &Tree, key: Key, mode: FindKeyMode) -> Result<Option<(Item, u64)>, ParseError> {
 
 	// in some cases, this task can't be accomplished by a single traversal
 	// but we might have to go back up the tree; prev/next allows to quickly go back to the right node
@@ -244,14 +249,14 @@ fn find_closest_key(tree: &Tree, key: Key, mode: FindKeyMode) -> Result<Option<I
 				match leafnode.find_key_or_previous(key) {
 					Some(idx) => {
 						// the standard case, we found a key `k` with the guarantee that `k <= key`
-						let Item {key: k, value: v} = leafnode.items[idx].clone();
+						let it = leafnode.items[idx].clone();
 
-						if mode == FindKeyMode::LE || mode == FindKeyMode::LT && k < key || mode == FindKeyMode::GE && k == key {
-							return Ok(Some(Item {key: k, value: v}))
-						} else if mode == FindKeyMode::LT && k == key {
+						if mode == FindKeyMode::LE || mode == FindKeyMode::LT && it.key < key || mode == FindKeyMode::GE && it.key == key {
+							return Ok(Some((it, current)))
+						} else if mode == FindKeyMode::LT && it.key == key {
 							// prev
 							if idx > 0 {
-								return Ok(Some(leafnode.items[idx-1].clone()));
+								return Ok(Some((leafnode.items[idx-1].clone(), current)));
 							} else {
 								// use prev
 								if let Some(addr) = prev {
@@ -263,7 +268,7 @@ fn find_closest_key(tree: &Tree, key: Key, mode: FindKeyMode) -> Result<Option<I
 						} else {
 							// next
 							if let Some(item) = leafnode.items.get(idx+1) {
-								return Ok(Some(item.clone()));
+								return Ok(Some((item.clone(), current)));
 							} else {
 								// use next
 								if let Some(addr) = next {
@@ -280,7 +285,7 @@ fn find_closest_key(tree: &Tree, key: Key, mode: FindKeyMode) -> Result<Option<I
 							return Ok(None);
 						} else {
 							// return the first item in tree if it exists
-							return Ok(leafnode.items.get(0).map(|x|x.clone()));
+							return Ok(leafnode.items.get(0).map(|x|(x.clone(), current)));
 						}
 					},
 				}
@@ -299,10 +304,10 @@ fn range_valid<T: Ord>(start: Bound<T>, end: Bound<T>) -> bool {
 	}
 }
 
-impl<'a, 'b> Iterator for RangeIter<'a, 'b> {
-	type Item = Item;
+impl<'a, 'b> Iterator for RangeIterWithAddr<'a, 'b> {
+	type Item = (Item, u64);
 
-	fn next(&mut self) -> Option<Item> {
+	fn next(&mut self) -> Option<Self::Item> {
 		if !range_valid(self.start.as_ref(), self.end.as_ref()) {
 			return None;
 		}
@@ -317,11 +322,11 @@ impl<'a, 'b> Iterator for RangeIter<'a, 'b> {
 		let result = find_closest_key(self.tree, start_key, mode)
 			.expect("file system should be consistent (or this is a bug)");
 
-		if let Some(item) = &result {
+		if let Some((item, _)) = &result {
 			self.start = Bound::Excluded((self.forward_skip_fn)(item.key));
 		}
 
-		let end_filter = |item: &Item| {
+		let end_filter = |(item, _): &(Item, u64)| {
 			match &self.end {
 				&Bound::Included(x) => item.key <= x,
 				&Bound::Excluded(x) => item.key < x,
@@ -335,8 +340,8 @@ impl<'a, 'b> Iterator for RangeIter<'a, 'b> {
 	}
 }
 
-impl<'a, 'b> DoubleEndedIterator for RangeIter<'a, 'b> {
-	fn next_back(&mut self) -> Option<Item> {
+impl<'a, 'b> DoubleEndedIterator for RangeIterWithAddr<'a, 'b> {
+	fn next_back(&mut self) -> Option<Self::Item> {
 		if !range_valid(self.start.as_ref(), self.end.as_ref()) {
 			return None;
 		}
@@ -350,11 +355,11 @@ impl<'a, 'b> DoubleEndedIterator for RangeIter<'a, 'b> {
 		let result = find_closest_key(self.tree, start_key, mode)
 			.expect("file system should be consistent (or this is a bug)");
 
-		if let Some(item) = &result {
+		if let Some((item,_)) = &result {
 			self.end = Bound::Excluded((self.backward_skip_fn)(item.key));
 		}
 
-		let start_filter = |item: &Item| {
+		let start_filter = |(item, _): &(Item, u64)| {
 			match &self.start {
 				&Bound::Included(x) => item.key >= x,
 				&Bound::Excluded(x) => item.key > x,
@@ -365,5 +370,19 @@ impl<'a, 'b> DoubleEndedIterator for RangeIter<'a, 'b> {
 		result
 			.filter(start_filter)
 			.map(|item|item.clone())
+	}
+}
+
+impl<'a, 'b> Iterator for RangeIter<'a, 'b> {
+	type Item = Item;
+
+	fn next(&mut self) -> Option<Self::Item> {
+		self.0.next().map(|x|x.0)
+	}
+}
+
+impl<'a, 'b> DoubleEndedIterator for RangeIter<'a, 'b> {
+	fn next_back(&mut self) -> Option<Self::Item> {
+		self.0.next_back().map(|x|x.0)
 	}
 }

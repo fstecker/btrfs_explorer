@@ -1,8 +1,10 @@
 use btrfs_parse_derive::AllVariants;
 use btrfs_parse_derive::ParseBin;
+use std::any::TypeId;
 use std::fmt;
 use std::error;
 use std::ffi::CString;
+
 
 /***** BTRFS structures *****/
 
@@ -29,13 +31,13 @@ pub enum ItemType {
 	Root = 0x84,              // implemented
 	RootBackRef = 0x90,       // implemented
 	RootRef = 0x9c,           // implemented
-	Extent = 0xa8,            // implemented (with only one version of extra data!!)
-	Metadata = 0xa9,          // implemented (with only one version of extra data!!)
-	TreeBlockRef = 0xb0,
-	ExtentDataRef = 0xb2,
+	Extent = 0xa8,            // implemented
+	Metadata = 0xa9,          // implemented
+	TreeBlockRef = 0xb0,      // implemented (inside ExtentItem)
+	ExtentDataRef = 0xb2,     // implemented (inside ExtentItem)
 	ExtentRefV0 = 0xb4,
-	SharedBlockRef = 0xb6,
-	SharedDataRef = 0xb8,
+	SharedBlockRef = 0xb6,    // implemented (inside ExtentItem)
+	SharedDataRef = 0xb8,     // implemented (inside ExtentItem)
 	BlockGroup = 0xc0,        // implemented
 	FreeSpaceInfo = 0xc6,     // implemented
 	FreeSpaceExtent = 0xc7,   // implemented
@@ -93,8 +95,8 @@ pub enum Value {
 	Dev(DevItem),
 	DevExtent(DevExtentItem),
 	ExtentData(ExtentDataItem),
-	Ref(RefItem),
-	RootRef(RootRefItem),
+	Ref(Vec<RefItem>),
+	RootRef(Vec<RootRefItem>),
 	Unknown(Vec<u8>),
 }
 
@@ -103,6 +105,7 @@ pub enum Value {
 #[derive(Debug,Clone)]
 pub struct Item {
 	pub key: Key,
+	pub range: (u32, u32),  // start and end offset within node
 	pub value: Value,
 }
 
@@ -214,7 +217,7 @@ pub struct BlockGroupItem {
 }
 
 #[allow(unused)]
-#[derive(Debug,Clone)]
+#[derive(Debug,Clone,ParseBin)]
 pub struct ExtentItem {
 	pub refs: u64,
 	pub generation: u64,
@@ -222,9 +225,16 @@ pub struct ExtentItem {
 	//	pub data: Vec<u8>,
 
 	// this is only correct if flags == 2, fix later!
-	pub block_refs: Vec<(ItemType, u64)>,
-//	pub tree_block_key_type: ItemType,
-//	pub tree_block_key_id: u64,
+	pub block_refs: Vec<BlockRef>,
+}
+
+#[allow(unused)]
+#[derive(Debug,Clone)]
+pub enum BlockRef {
+	Tree { id: u64, },
+	ExtentData { root: u64, id: u64, offset: u64, count: u32, },
+	SharedData { offset: u64, count: u32, },
+	SharedBlockRef { offset: u64 },
 }
 
 #[allow(unused)]
@@ -534,9 +544,28 @@ impl<const N: usize> ParseBin for [u8; N] {
 }
 
 // we use Vec<u8> for "unknown extra data", so just eat up everything
+
 impl ParseBin for Vec<u8> {
 	fn parse_len(bytes: &[u8]) -> Result<(Self, usize), ParseError> {
 		Ok((Vec::from(bytes), bytes.len()))
+	}
+}
+
+trait ParseBinVecFallback: ParseBin { }
+impl ParseBinVecFallback for BlockRef { }
+
+impl<T: ParseBinVecFallback> ParseBin for Vec<T> {
+	fn parse_len(bytes: &[u8]) -> Result<(Self, usize), ParseError> {
+		let mut result: Vec<T> = Vec::new();
+		let mut offset: usize = 0;
+
+		while offset < bytes.len() {
+			let (item, len) = <T as ParseBin>::parse_len(&bytes[offset..])?;
+			result.push(item);
+			offset += len;
+		}
+
+		Ok((result, bytes.len()))
 	}
 }
 
@@ -617,14 +646,7 @@ impl ParseBin for Node {
 				let value = match key.key_type {
 					ItemType::BlockGroup =>
 						Value::BlockGroup(parse_check_size(data_slice)?),
-					ItemType::Metadata => {
-						let item: ExtentItem = parse_check_size(data_slice)?;
-						if item.flags != 2 || item.refs > 1 {
-							println!("Metadata item with refs = {}, flags = {}, data = {:x?}", item.refs, item.flags, &data_slice[0x18..]);
-						}
-						Value::Extent(item)
-					},
-					ItemType::Extent =>
+					ItemType::Extent | ItemType::Metadata =>
 						Value::Extent(parse_check_size(data_slice)?),
 					ItemType::Inode =>
 						Value::Inode(parse_check_size(data_slice)?),
@@ -649,17 +671,32 @@ impl ParseBin for Node {
 					ItemType::ExtentData =>
 						Value::ExtentData(parse_check_size(data_slice)?),
 					ItemType::Ref => {
-						Value::Ref(parse_check_size(data_slice)?)
+						let mut result: Vec<RefItem> = vec![];
+						let mut item_offset = 0;
+
+						while item_offset < data_slice.len() {
+							let (item, len) = RefItem::parse_len(&data_slice[item_offset..])?;
+							result.push(item);
+							item_offset += len;
+						}
+						Value::Ref(result)
 					}
-					ItemType::RootRef =>
-						Value::RootRef(parse_check_size(data_slice)?),
-					ItemType::RootBackRef =>
-						Value::RootRef(parse_check_size(data_slice)?),
+					ItemType::RootRef | ItemType::RootBackRef => {
+						let mut result: Vec<RootRefItem> = vec![];
+						let mut item_offset = 0;
+
+						while item_offset < data_slice.len() {
+							let (item, len) = RootRefItem::parse_len(&data_slice[item_offset..])?;
+							result.push(item);
+							item_offset += len;
+						}
+						Value::RootRef(result)
+					},
 					_ =>
 						Value::Unknown(Vec::from(data_slice)),
 				};
 
-				items.push(Item { key, value });
+				items.push(Item { key, range: (0x65 + offset, 0x65 + offset + size), value });
 			}
 
 			Ok((Node::Leaf(Leaf { header, items }), NODE_SIZE))
@@ -691,18 +728,19 @@ impl ParseBin for ExtentDataItem {
 		let (header, header_size) = ExtentDataHeader::parse_len(bytes)?;
 		if header.extent_type == 1 { // external extent
 			let (body, body_size) = ExternalExtent::parse_len(&bytes[header_size..])?;
-			return Ok((ExtentDataItem { header: header, data: ExtentDataBody::External(body)},
+			Ok((ExtentDataItem { header, data: ExtentDataBody::External(body)},
 					   header_size + body_size))
 		} else { // inline extent
 			let data_slice = &bytes[header_size..];
-			return Ok((ExtentDataItem {
-				header: header,
+			Ok((ExtentDataItem {
+				header,
 				data: ExtentDataBody::Inline(Vec::from(data_slice))
 			}, header_size + data_slice.len()))
 		}
 	}
 }
 
+/*
 impl ParseBin for ExtentItem {
 	fn parse_len(bytes: &[u8]) -> Result<(Self, usize), ParseError> {
 		let refs = u64::parse(bytes)?;
@@ -720,6 +758,35 @@ impl ParseBin for ExtentItem {
 		}
 
 		Ok((ExtentItem { refs, generation, flags, block_refs }, 0x18 + refs as usize * 0x09))
+	}
+}
+*/
+
+impl ParseBin for BlockRef {
+	fn parse_len(bytes: &[u8]) -> Result<(Self, usize), ParseError> {
+		match ItemType::parse(bytes)? {
+			ItemType::ExtentDataRef => {
+				let root =   u64::parse(&bytes[0x01..])?;
+				let id =     u64::parse(&bytes[0x09..])?;
+				let offset = u64::parse(&bytes[0x11..])?;
+				let count =  u32::parse(&bytes[0x19..])?;
+				Ok((BlockRef::ExtentData { root, id, offset, count }, 0x1d))
+			},
+			ItemType::SharedDataRef => {
+				let offset = u64::parse(&bytes[0x01..])?;
+				let count =  u32::parse(&bytes[0x09..])?;
+				Ok((BlockRef::SharedData { offset, count }, 0x0d))
+			},
+			ItemType::TreeBlockRef => {
+				let id = u64::parse(&bytes[0x01..])?;
+				Ok((BlockRef::Tree { id }, 0x09))
+			},
+			ItemType::SharedBlockRef => {
+				let offset = u64::parse(&bytes[0x01..])?;
+				Ok((BlockRef::SharedBlockRef { offset }, 0x09))
+			}
+			x => err!("unknown block ref type: {:?}", x)
+		}
 	}
 }
 
