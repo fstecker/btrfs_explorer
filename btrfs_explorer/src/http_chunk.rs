@@ -1,8 +1,7 @@
-use std::convert::identity;
-use maud::{Markup, html, DOCTYPE, PreEscaped};
+use maud::{Markup, html};
 use rouille::{Request, Response};
 use crate::{
-	btrfs_lookup::Tree, btrfs_structs::{self, BlockRef, ChunkItem, ItemType, Key, TreeID, Value}, key, main_error::MainError, render_common::{render_page, size_name}
+	btrfs_lookup::Tree, btrfs_structs::{self, BlockRef, ItemType, TreeID, Value}, key, main_error::MainError, render_common::{render_page, size_name}
 };
 
 struct ChunkLineDisplay {
@@ -129,12 +128,10 @@ pub fn http_chunk(image: &[u8], offset: &str, _req: &Request) -> Result<Response
 	err!("No block group found at logical address {:x}", logical_offset)
 }
 
-const COLORS: &[&str] = &["lightgray", "#e6194b", "#3cb44b", "#ffe119", "#4363d8", "#f58231", "#911eb4", "#46f0f0", "#f032e6", "#bcf60c", "#fabebe", "#008080", "#e6beff", "#9a6324", "#fffac8", "#800000", "#aaffc3", "#808000", "#ffd8b1", "#000075", "#808080", "#000000"];
+// const COLORS: &[&str] = &["lightgray", "#e6194b", "#3cb44b", "#ffe119", "#4363d8", "#f58231", "#911eb4", "#46f0f0", "#f032e6", "#bcf60c", "#fabebe", "#008080", "#e6beff", "#9a6324", "#fffac8", "#800000", "#aaffc3", "#808000", "#ffd8b1", "#000075", "#808080", "#000000"];
 
 fn render_chunk(data: ChunkResult) -> Markup {
 	let header = format!("Metadata nodes in chunk at address {:x}", data.offset);
-
-	let body = format!("{:?}", &data.refs);
 
 	let boxes: Vec<Vec<&str>> = data.refs
 		.chunks(64)

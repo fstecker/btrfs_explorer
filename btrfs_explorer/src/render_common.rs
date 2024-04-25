@@ -44,6 +44,9 @@ pub fn render_page(title: &str, content: Markup) -> Markup {
 		(DOCTYPE)
 		head {
 			link rel="stylesheet" href={(HTTP_PATH) "/style.css"};
+			title {
+				(title)
+			}
 		}
 		body {
 			(content)
