@@ -1,5 +1,7 @@
-use maud::Render;
+use maud::{html, DOCTYPE, Markup, Render};
 use std::fmt::{Debug, UpperHex};
+
+pub const HTTP_PATH: &str = "";
 
 pub struct DebugRender<T>(pub T);
 
@@ -34,5 +36,17 @@ pub fn size_name(x: u64) -> String {
 		format!("{} PiB", x / (1<<50))
 	} else {
 		format!("{} EiB", x / (1<<60))
+	}
+}
+
+pub fn render_page(title: &str, content: Markup) -> Markup {
+	html! {
+		(DOCTYPE)
+		head {
+			link rel="stylesheet" href={(HTTP_PATH) "/style.css"};
+		}
+		body {
+			(content)
+		}
 	}
 }

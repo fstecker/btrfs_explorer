@@ -1,5 +1,5 @@
 use crate::btrfs_structs::{Item, Key, ItemType, Value, ExtentDataBody};
-use crate::render_common::{Hex, size_name};
+use crate::render_common::{Hex, size_name, HTTP_PATH};
 use maud::{Markup, html, DOCTYPE, PreEscaped};
 use std::ffi::CStr;
 
@@ -13,11 +13,9 @@ pub struct TableResult<'a> {
 	pub last_key: Key,
 }
 
-const HTTP_PATH: &str = "/btrfs";
-
 pub fn render_table(table: TableResult) -> Markup {
 
-	let header: String = if let Some(desc) = table.tree_desc {
+	let header = if let Some(desc) = table.tree_desc {
 		format!("Tree {} ({})", table.tree_id, desc)
 	} else {
 		format!("Tree {}", table.tree_id)
