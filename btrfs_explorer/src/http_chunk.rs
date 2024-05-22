@@ -193,7 +193,7 @@ fn render_chunk(data: ChunkResult) -> Markup {
 		}
 	};
 
-	render_page("", content)
+	render_page(&header, content)
 }
 
 fn render_allchunks(data: Vec<ChunkLineDisplay>) -> Markup {
@@ -231,7 +231,7 @@ fn render_allchunks(data: Vec<ChunkLineDisplay>) -> Markup {
 		}
 	};
 
-	render_page("", content)
+	render_page("Physical disk layout", content)
 }
 
 fn explanation_allchunks() -> Markup {
@@ -274,7 +274,7 @@ fn explanation_chunk() -> Markup {
 
 		p { "The colors indicate which B-tree the node belongs to. Most of them belong to the filesystem trees. There is one filesystem tree for every subvolume, but we draw them all in the same color here. The other trees are:" }
 
-		table {
+		table.legend {
 			tr {
 				td { table.blocks { tr { td style="background: darkgreen;" {} } } }
 				td { "root tree" }

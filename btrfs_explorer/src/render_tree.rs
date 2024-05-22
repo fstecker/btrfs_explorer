@@ -1,5 +1,5 @@
 use crate::btrfs_structs::{Item, Key, ItemType, Value, ExtentDataBody};
-use crate::render_common::{Hex, size_name, HTTP_PATH};
+use crate::render_common::{Hex, size_name, http_path};
 use maud::{Markup, html, DOCTYPE, PreEscaped};
 use std::ffi::CStr;
 
@@ -14,7 +14,6 @@ pub struct TableResult<'a> {
 }
 
 pub fn render_table(table: TableResult) -> Markup {
-
 	let header = if let Some(desc) = table.tree_desc {
 		format!("Tree {} ({})", table.tree_id, desc)
 	} else {
@@ -23,19 +22,22 @@ pub fn render_table(table: TableResult) -> Markup {
 
 	let key_input_value = table.key_id.map_or(String::new(), |x| format!("{:X}", x));
 
-	let first_key_url = format!("{HTTP_PATH}/tree/{}",
-								table.tree_id);
-	let prev_key_url = format!("{HTTP_PATH}/tree/{}/to/{:016X}-{:02X}-{:016X}",
+	let first_key_url = format!("{}/tree/{}",
+								http_path(), table.tree_id);
+	let prev_key_url = format!("{}/tree/{}/to/{:016X}-{:02X}-{:016X}",
+							   http_path(),
 							   table.tree_id,
 							   table.first_key.key_id,
 							   u8::from(table.first_key.key_type),
 							   table.first_key.key_offset);
-	let next_key_url = format!("{HTTP_PATH}/tree/{}/from/{:016X}-{:02X}-{:016X}",
+	let next_key_url = format!("{}/tree/{}/from/{:016X}-{:02X}-{:016X}",
+							   http_path(),
 							   table.tree_id,
 							   table.last_key.key_id,
 							   u8::from(table.last_key.key_type),
 							   table.first_key.key_offset);
-	let last_key_url = format!("{HTTP_PATH}/tree/{}/to/{:016X}-{:02X}-{:016X}",
+	let last_key_url = format!("{}/tree/{}/to/{:016X}-{:02X}-{:016X}",
+							   http_path(),
 							   table.tree_id,
 							   u64::wrapping_sub(0,1),
 							   u8::wrapping_sub(0,1),
@@ -100,20 +102,25 @@ pub fn render_table(table: TableResult) -> Markup {
 	html! {
 		(DOCTYPE)
 		head {
-			link rel="stylesheet" href={(HTTP_PATH) "/style.css"};
+			link rel="stylesheet" href={(http_path()) "/style.css"};
 		}
 		body {
 			h1 {
 				(header)
 			}
 
+			details {
+				summary { "Explanation" }
+				(explanation_tree())
+			}
+
 			@if table.tree_id != 1 {
-				a href={(HTTP_PATH) "/tree/1"} {
+				a href={(http_path()) "/tree/1"} {
 					"go back to root tree"
 				}
 			}
 
-			form method="get" action={(HTTP_PATH) "/tree/" (table.tree_id)} {
+			form method="get" action={(http_path()) "/tree/" (table.tree_id)} {
 				input type="text" name="key" value=(key_input_value);
 				input type="submit" value="Search";
 			}
@@ -125,6 +132,26 @@ pub fn render_table(table: TableResult) -> Markup {
 
 			a.nav href=(next_key_url) { div.nav { "next" } }
 			a.nav href=(last_key_url) { div.nav { "last" } }
+		}
+	}
+}
+
+fn explanation_tree() -> Markup {
+	html! {
+		p {
+			"This page shows the content of a tree. It is essentially a list of items, each of which consist of a key and a value."
+		}
+
+		p {
+			"The key is shown in the boxes on the left. It is a triple of a 64-bit id, an 8-bit type, and a 64-bit offset. What each of them means depends on the tree we're in. You can search for a key id by using the search field below."
+		}
+
+		p {
+			"The value is summarized to the right of the key. To see the value in more detail, unfold the key by clicking on it."
+		}
+
+		p {
+			"Finally, to the very right, we have the logical address of the metadata node which the item is stored in."
 		}
 	}
 }
@@ -147,7 +174,7 @@ fn row_id_desc(key: Key, tree_id: u64) -> (Markup, Markup, Markup) {
 	let x = format!("{:X}", key.key_id);
 	let y = format!("{:?} ({:02X})", key.key_type, u8::from(key.key_type));
 	let z = if key.key_type == ItemType::RootRef || key.key_type == ItemType::Ref {
-		format!("<a href=\"{HTTP_PATH}/tree/{}/{:X}\">{:X}</a>", tree_id, key.key_offset, key.key_offset)
+		format!("<a href=\"{}/tree/{}/{:X}\">{:X}</a>", http_path(), tree_id, key.key_offset, key.key_offset)
 	} else {
 		format!("{:X}", key.key_offset)
 	};
@@ -157,7 +184,7 @@ fn row_id_desc(key: Key, tree_id: u64) -> (Markup, Markup, Markup) {
 fn item_value_string(tree_id: u64, item: &Item) -> Markup {
 	match &item.value {
 		Value::Root(_) => {
-			html! { a href={(HTTP_PATH) "/tree/" (item.key.key_id)} { "go to tree " (item.key.key_id) } }
+			html! { a href={(http_path()) "/tree/" (item.key.key_id)} { "go to tree " (item.key.key_id) } }
 		},
 		Value::Dir(dir_item) | Value::DirIndex(dir_item) => {
 			let name = format!("{:?}", &dir_item.name);
@@ -166,12 +193,12 @@ fn item_value_string(tree_id: u64, item: &Item) -> Markup {
 				(name)
 				" @ "
 				@if dir_item.location.key_type == ItemType::Root {
-					a href=(format!("{HTTP_PATH}/tree/{id}")) {
+					a href=(format!("{}/tree/{id}", http_path())) {
 						"subvolume "
 						(Hex(id))
 					}
 				} @else {
-					a href=(format!("{HTTP_PATH}/tree/{tree_id}/{id:x}")) {
+					a href=(format!("{}/tree/{tree_id}/{id:x}", http_path())) {
 						(Hex(id))
 					}
 				}

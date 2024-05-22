@@ -2,43 +2,6 @@ body {
     padding: 0.2em 2em;
 }
 
-table {
-    width: 100%;
-}
-
-table td {
-    padding: 0.1em 0.2em;
-}
-
-table th {
-    text-align: left;
-    border-bottom: 1px solid #ccc;
-}
-
-table > tbody > tr.view {
-    cursor: pointer;
-}
-
-table > tbody > tr.even {
-    background: #eee;
-}
-
-table > tbody > tr.highlight {
-    background: #0cc;
-}
-
-table > tbody > tr.fold {
-    display: none;
-}
-
-table > tbody > tr.fold > td {
-    padding-left: 1em;
-}
-
-table > tbody > tr.fold.open {
-    display: table-row;
-}
-
 div.nav {
     padding: 5px;
     background-color: #dde;
@@ -171,11 +134,14 @@ table.blocks {
     margin: 0 auto;
     border-collapse: separate;
     border-spacing: 2px;
-    width: 770px;
 }
 
 table.blocks td {
     height: 10px;
     width: 10px;
     padding: 0;
+}
+
+table.legend {
+    margin: 0 auto;
 }

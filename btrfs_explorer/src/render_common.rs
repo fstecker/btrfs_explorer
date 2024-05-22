@@ -1,7 +1,6 @@
 use maud::{html, DOCTYPE, Markup, Render};
 use std::fmt::{Debug, UpperHex};
-
-pub const HTTP_PATH: &str = "";
+use std::sync::OnceLock;
 
 pub struct DebugRender<T>(pub T);
 
@@ -43,7 +42,7 @@ pub fn render_page(title: &str, content: Markup) -> Markup {
 	html! {
 		(DOCTYPE)
 		head {
-			link rel="stylesheet" href={(HTTP_PATH) "/style.css"};
+			link rel="stylesheet" href={(http_path()) "/style.css"};
 			title {
 				(title)
 			}
@@ -52,4 +51,14 @@ pub fn render_page(title: &str, content: Markup) -> Markup {
 			(content)
 		}
 	}
+}
+
+static HTTP_PATH: OnceLock<String> = OnceLock::new();
+
+pub fn http_path() -> &'static str {
+	HTTP_PATH.get().expect("HTTP_PATH should have been initialized before usage.")
+}
+
+pub fn http_path_set(path: String) {
+	HTTP_PATH.set(path).expect("HTTP_PATH can only be set once.");
 }
